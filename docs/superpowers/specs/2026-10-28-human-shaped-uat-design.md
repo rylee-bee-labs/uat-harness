@@ -1,6 +1,6 @@
 # Human-shaped UAT — design
 
-> Status: Current (2026-11-02): docs/agent-reference.md names this as the journey design, and PR #48 adds the current game-deck seam.
+> Status: Current (2026-11-02): docs/agent-reference.md names this as the journey design. The game-deck seam PR #48 added is documented in docs/research/domain-driver-replay.md, not in this spec (game decks stay in the "Later" row below).
 
 **Status:** Approved by the owner 2026-10-28 (design agreed in conversation 2026-10-28; revised after owner review on PR #42 — isolation
 boundary, outcome oracle, friction vs defect, coverage labels, privacy, and a smaller Phase 1).
