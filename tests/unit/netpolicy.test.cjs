@@ -27,7 +27,8 @@ function harness() {
   };
   const ready = installCdpRequestPolicy(context, {
     onBlock: (b) => blocked.push(b),
-    // Mirrors uat_journey.cjs exactly: the hook does NOT forward isNavigation.
+    // Unlike uat_journey.cjs, whose hook forwards isNavigation, this hook drops it on purpose: the
+    // inline-document backstop in lib/netpolicy.cjs must hold even when the rule is never told.
     decide: ({ url, method }) => decideFixtureRequest({ url, method, fixtureOrigin: O, allowWrites: false }),
   });
   return { sent, blocked, handlers, ready };
