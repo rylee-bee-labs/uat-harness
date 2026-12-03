@@ -4,7 +4,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { installCdpRequestPolicy } = require("../../lib/netpolicy.cjs");
+const { installCdpRequestPolicy, installJourneyGuard } = require("../../lib/netpolicy.cjs");
 const { decideFixtureRequest } = require("../../lib/policy.cjs");
 
 const O = "http://127.0.0.1:8790";
@@ -27,7 +27,8 @@ function harness() {
   };
   const ready = installCdpRequestPolicy(context, {
     onBlock: (b) => blocked.push(b),
-    // Mirrors uat_journey.cjs exactly: the hook does NOT forward isNavigation.
+    // Unlike uat_journey.cjs, whose hook forwards isNavigation, this hook drops it on purpose: the
+    // inline-document backstop in lib/netpolicy.cjs must hold even when the rule is never told.
     decide: ({ url, method }) => decideFixtureRequest({ url, method, fixtureOrigin: O, allowWrites: false }),
   });
   return { sent, blocked, handlers, ready };
@@ -124,4 +125,98 @@ test("inline: a data: image subresource is still allowed (only top-level documen
   await tick();
 
   assert.ok(sentFor(h.sent, "Fetch.continueRequest", "i1"), "an inline image is not a document and still loads");
+});
+
+// A journey's guard, without a browser: a fake context that records the route handler, and a fake route
+// that answers it. This is where the guard's own decisions are seen, not a page's.
+function journeyContext() {
+  const routes = [];
+  return {
+    routes,
+    route: (pattern, handler) => routes.push({ pattern, handler }),
+    routeWebSocket: () => {},
+    addInitScript: async () => {},
+    pages: () => [],
+    on: () => {},
+    newCDPSession: async () => ({ on: () => {}, send: async () => {} }),
+  };
+}
+
+function fakeRoute({ url, method = "GET", isNavigation = false, status = 200, location = "" }) {
+  const calls = [];
+  return {
+    calls,
+    request: () => ({
+      url: () => url,
+      method: () => method,
+      isNavigationRequest: () => isNavigation,
+      headers: () => ({}),
+    }),
+    continue: async () => { calls.push("continue"); },
+    abort: async () => { calls.push("abort"); },
+    fetch: async () => {
+      calls.push("fetch");
+      return { status: () => status, headers: () => (location ? { location } : {}) };
+    },
+    fulfill: async () => { calls.push("fulfill"); },
+  };
+}
+
+test("journey guard: the rule is told which requests are navigations", async () => {
+  const seen = [];
+  const context = journeyContext();
+  await installJourneyGuard(context, {
+    fixtureOrigin: O,
+    decide: ({ url, method, isNavigation }) => { seen.push({ url, method, isNavigation }); return { action: "continue" }; },
+  });
+  const handler = context.routes[0].handler;
+
+  await handler(fakeRoute({ url: `${O}/`, isNavigation: true }));
+  await handler(fakeRoute({ url: `${O}/app.js`, isNavigation: false }));
+
+  assert.deepEqual(seen.map((s) => s.isNavigation), [true, false], "the rule is told a document from a subresource");
+});
+
+test("journey guard: the redirect hop of a navigation is decided as a navigation", async () => {
+  const seen = [];
+  const context = journeyContext();
+  await installJourneyGuard(context, {
+    fixtureOrigin: O,
+    decide: ({ url, method, isNavigation }) => { seen.push({ url, method, isNavigation }); return { action: "continue" }; },
+  });
+
+  await context.routes[0].handler(fakeRoute({ url: `${O}/start`, isNavigation: true, status: 302, location: `${O}/landed` }));
+
+  const hop = seen[seen.length - 1];
+  assert.equal(hop.url, `${O}/landed`, "the hop is the redirect target");
+  assert.equal(hop.isNavigation, true, "the hop of a navigation is a navigation too");
+});
+
+test("journey guard: a top-level inline document is refused when the rule is told it is a navigation", async () => {
+  const context = journeyContext();
+  const blocked = [];
+  await installJourneyGuard(context, {
+    fixtureOrigin: O,
+    onBlock: (b) => blocked.push(b),
+    decide: ({ url, method, isNavigation }) => decideFixtureRequest({ url, method, isNavigation, fixtureOrigin: O, allowWrites: false }),
+  });
+
+  const route = fakeRoute({ url: "data:text/html,<script>alert(1)</script>", isNavigation: true });
+  await context.routes[0].handler(route);
+
+  assert.ok(route.calls.includes("abort"), "the inline document is refused, not loaded");
+  assert.equal(blocked.length, 1, "the refusal is recorded");
+});
+
+// uat_journey.cjs cannot be imported (it runs its journey on load), so its own hook is pinned by its text.
+// The whitespace is stripped first, so reformatting the file cannot break this check; the guard's side of the
+// contract is proved for real above.
+test("journey: uat_journey.cjs hands the fixture rule the navigation flag", () => {
+  const fs = require("fs");
+  const path = require("path");
+  const src = fs.readFileSync(path.resolve(__dirname, "..", "..", "uat_journey.cjs"), "utf8").replace(/\s+/g, "");
+  assert.ok(
+    src.includes("decide:({url,method,isNavigation})=>decideFixtureRequest({url,method,isNavigation,"),
+    "uat_journey.cjs must pass isNavigation to decideFixtureRequest"
+  );
 });

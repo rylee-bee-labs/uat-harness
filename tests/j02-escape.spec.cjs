@@ -130,12 +130,9 @@ for (const [name, vector] of Object.entries(VECTORS)) {
   });
 }
 
-// uat_journey.cjs must hand the rule the navigation flag, or the rule refusing inline top-level documents cannot fire.
-test("J02: a journey's guard passes isNavigation to the fixture rule", () => {
-  const fs = require("fs");
-  const src = fs.readFileSync(require("path").resolve(__dirname, "..", "uat_journey.cjs"), "utf8");
-  expect(src).toMatch(/decide: \(\{ url, method, isNavigation \}\) => decideFixtureRequest\(\{ url, method, isNavigation,/);
-});
+// The navigation flag is proved where it is decided, not in the text of a file: tests/unit/netpolicy.test.cjs
+// shows the guard handing the rule isNavigation (for a request and for a redirect hop) and pins the hook
+// uat_journey.cjs installs. A source-text proxy here proved nothing about the guard itself.
 
 // The guard must not break the app it guards: ordinary same-origin behaviour still works.
 test("J02: a same-origin popup and a same-origin redirect still work, and a page sent away is closed", async ({ browser }) => {
