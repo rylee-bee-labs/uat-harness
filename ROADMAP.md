@@ -14,9 +14,9 @@ Nothing is planned in this bucket.
 
 ## 🐝 Later
 
-- [#13](https://github.com/rylee-bee-labs/uat-harness/issues/13) Domain player drivers research (parked until the VEFR mission resumes)
+Nothing else is open.
 
 ## 🐝 Recently shipped
 
-No feature PRs are recorded in the facts.
+- [Phase 1 for Project Home, a look-only newcomer walk with a plain-language report](https://github.com/rylee-bee-labs/uat-harness/pull/46) ([#46](https://github.com/rylee-bee-labs/uat-harness/pull/46))
 <!-- docsgen:end:roadmap -->
