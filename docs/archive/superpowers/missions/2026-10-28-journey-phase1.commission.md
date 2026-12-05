@@ -7,7 +7,9 @@ accept: cd uat-harness && npm ci && npm run check && npm test && cd ../project-h
 ---
 # Commission: journey mode Phase 1 — a small model tries real goals on Project Home
 
-> Status: Current (2026-11-02): its deadline (2026-11-11) has not passed and its Phase 4 acceptance is not yet recorded.
+> Status: Superseded by `docs/superpowers/plans/2026-12-05-human-shaped-uat-part-2.md` (2026-12-05): its deadline
+> (2026-11-11) has passed. What it built and what stayed unmet is in the Phase 1 plan's status line,
+> `docs/archive/superpowers/plans/2026-10-28-journey-phase1.md`.
 
 uat-harness is the estate's canonical UAT tool. Today it has one mode, **sweep** (`uat_driver.cjs`/`uat.py`):
 real clicks and taps over every element plus axe. This mission adds the first slice of a second mode,
@@ -17,7 +19,7 @@ and a *verifier* (a product-owned *oracle* first, a model *judge* as fallback) d
 It runs only against an authorized isolated *fixture* (a loopback Project Home build with canned synthetic API
 data) that the harness itself starts and identifies by a one-time nonce. The design is
 `docs/superpowers/specs/2026-10-28-human-shaped-uat-design.md`; the task-by-task plan is
-`docs/superpowers/plans/2026-10-28-journey-phase1.md`. Read both before dispatching anything.
+`docs/archive/superpowers/plans/2026-10-28-journey-phase1.md`. Read both before dispatching anything.
 
 ## Why
 Prove, cheaply and honestly, that a small local model driving the product like a person finds usability problems

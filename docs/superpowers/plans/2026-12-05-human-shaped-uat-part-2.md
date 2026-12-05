@@ -3,9 +3,10 @@
 > Status: Current (2026-12-05): the owner chose "Start with the note" (O1 guidance, O2 Phase B after the first
 > pilot, O3 the model newcomer stays parked); task A1 lands with this plan. It extends the approved design
 > (`docs/superpowers/specs/2026-10-28-human-shaped-uat-design.md`) and reconciles its Phase 1 plan
-> (`docs/superpowers/plans/2026-10-28-journey-phase1.md`). Reviewed by the estate's plan council on 2026-12-05 (five
-> lenses on five model families, then an independent council) and by three perspective reviewers; their confirmed
-> gaps are folded in once, and the record is `2026-12-05-human-shaped-uat-part-2.council.md` beside this plan.
+> (`docs/archive/superpowers/plans/2026-10-28-journey-phase1.md`). Reviewed by the estate's plan council on
+> 2026-12-05 (five lenses on five model families, then an independent council) and by three perspective reviewers;
+> their confirmed gaps are folded in once, and the record is `2026-12-05-human-shaped-uat-part-2.council.md` beside
+> this plan.
 > Nothing else is built or authorized here: no spend, no gate change, no deploy, no new repo, mission or standing
 > lane.
 
