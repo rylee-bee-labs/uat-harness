@@ -1,6 +1,9 @@
 # Journey Mode — Phase 1 (proof) Implementation Plan
 
-> Status: Unclear (2026-11-02): PR #46 landed the implementation, but the local-model trial, usability fix, and second run in the stated goal are not evidenced here; a completed Phase 4 record would decide.
+> Status: Superseded by `2026-12-05-human-shaped-uat-part-2.md` (2026-12-05): PR #46 (b965c0f8) built a smaller,
+> scripted, look-only slice: tasks 2, 3, 10 and 11 done in substance, 4 and 9 in part; tasks 1, 5, 6, 7, 8 and 13 not
+> done. The local-model trial was tried in a separate gate on 2026-11-04, did not pass, and the owner parked it, so
+> this plan's model-based acceptance remains unmet. Part 2 carries what is still current.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
