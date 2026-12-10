@@ -26,7 +26,8 @@ source:
   # 2026-12-02: auto re-pin, fast-forward from 8a45186 (1 commit(s); 0 file(s) under contracts/ changed)
   # 2026-12-07: auto re-pin, fast-forward from 8e78add (1 commit(s); 0 file(s) under contracts/ changed)
   # 2026-12-08: auto re-pin, fast-forward from ad56922 (1 commit(s); 0 file(s) under contracts/ changed)
-  revision: dfe53c80ba7f373f1368b58f39f19f169a6c0fc2
+  # 2026-12-10: auto re-pin, fast-forward from dfe53c8 (1 commit(s); 0 file(s) under contracts/ changed)
+  revision: ec4523c880c3b54e93dec80a4b0962bcc253fe66
 freshness:
   policy: require-current
   ref: main
