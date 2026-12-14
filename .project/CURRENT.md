@@ -4,4 +4,4 @@
 
 Notes below are hand-written: decisions in flight, why something is paused, what to read first.
 
-Last refreshed: 2026-12-14. No hand-written state to carry forward; use the live-state commands above. The open PR state is UNKNOWN here.
+Last checked: 2026-12-14. Nothing hand-written to carry forward: the commands above give the live state, and [ROADMAP.md](../ROADMAP.md) was last refreshed on 2026-12-05.
