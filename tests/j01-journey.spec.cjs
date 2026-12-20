@@ -121,3 +121,21 @@ test("J01: the fixture guard stops a write, an off-origin read and an off-origin
     demo.cleanup();
   }
 });
+
+test("J01: measure actual reduced motion and distinguish unavailable animation inspection", async ({ page }) => {
+  const { measure } = require("../lib/journey/probes.cjs");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setContent("<button>Sample</button>");
+  const still = await measure(page);
+  expect(still.reducedMotion).toBe(true);
+  expect(still.runningInfiniteAnimations).toEqual([]);
+  await page.evaluate(() => {
+    document.querySelector("button").animate([{ opacity: 1 }, { opacity: 0.8 }], { duration: 1000, iterations: Infinity });
+  });
+  expect((await measure(page)).runningInfiniteAnimations).toHaveLength(1);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.evaluate(() => { document.getAnimations = undefined; });
+  const missing = await measure(page);
+  expect(missing.reducedMotion).toBe(false);
+  expect(missing.runningInfiniteAnimations).toBeNull();
+});

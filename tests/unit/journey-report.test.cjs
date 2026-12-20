@@ -123,3 +123,22 @@ test("the shareable report names no screenshot path", () => {
   assert.doesNotMatch(md, /\.(png|jpe?g|webp|gif)\b/i);
   assert.doesNotMatch(md, /private\/screens/);
 });
+
+test("the coverage receipt distinguishes absent evidence, observed writes and verified settings", () => {
+  const sample = run();
+  const ev = sample.evidence;
+  delete ev.lookOnly;
+  const missing = renderReport(sample);
+  assert.match(missing, /Look-only verification is UNKNOWN/);
+  assert.match(missing, /Reduced motion: UNKNOWN/);
+  ev.lookOnly = { blocked: [], reachedServer: [{}], refusedPresses: [] };
+  ev.phone = {};
+  for (const d of [ev.desktop, ev.phone]) {
+    for (const name of ["home", "inbox"]) d[name] = { measure: { reducedMotion: true } };
+  }
+  const observed = renderReport(sample);
+  assert.match(observed, /fixture recorded writes/);
+  assert.match(observed, /Reduced motion: confirmed/);
+  ev.phone.inbox.measure.reducedMotion = false;
+  assert.match(renderReport(sample), /off on at least one screen/);
+});
