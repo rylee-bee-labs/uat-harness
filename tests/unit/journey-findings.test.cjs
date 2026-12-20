@@ -142,3 +142,15 @@ test("a recommendation label does not prove the order of choices", () => {
   ev.desktop.inbox.measure.bodyText = "1. Keep\n2. Take (Recommended)";
   assert.ok(!buildFindings(ev).warm.some((w) => w.id === "recommended-first"));
 });
+
+test("observed writes are a cold spot even when other guard evidence is missing", () => {
+  for (const guard of [{ armed: true }, {}]) {
+    const ev = { ...clean(), guard, lookOnly: { blocked: [], reachedServer: [{}] } };
+    const f = buildFindings(ev);
+    assert.equal(f.cold.filter((c) => c.id === "look-only-write").length, 1);
+    assert.ok(!f.warm.some((w) => w.id === "look-only-held"));
+  }
+  const missing = buildFindings({ ...clean(), lookOnly: {} });
+  assert.ok(missing.unknowns.some((s) => s.includes("look-only")));
+  assert.ok(!missing.cold.some((c) => c.id === "look-only-write"));
+});

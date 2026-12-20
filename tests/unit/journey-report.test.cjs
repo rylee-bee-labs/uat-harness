@@ -142,3 +142,12 @@ test("the coverage receipt distinguishes absent evidence, observed writes and ve
   ev.phone.inbox.measure.reducedMotion = false;
   assert.match(renderReport(sample), /off on at least one screen/);
 });
+
+test("the report only confirms measured fixture results", () => {
+  const sample = run();
+  assert.match(renderReport(sample), /fixture recorded no writes/);
+  for (const evidence of [undefined, { blocked: [], reachedServer: [{}] }]) {
+    sample.evidence.lookOnly = evidence;
+    assert.doesNotMatch(renderReport(sample), /Nothing live was touched|fixture recorded no writes/);
+  }
+});
