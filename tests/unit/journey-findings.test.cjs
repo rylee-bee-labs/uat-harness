@@ -5,7 +5,7 @@ const { buildFindings, findWords, tabsBeforeMain, numberBefore } = require("../.
 
 const measure = (over = {}) => ({
   bodyText: "", firstScreenText: "", firstScreenWordCount: 10, viewport: { w: 1280, h: 800 }, overflowX: false,
-  smallTargets: [], runningInfiniteAnimations: [], interactiveCount: 5, scrollW: 1280, clientW: 1280, ...over,
+  smallTargets: [], reducedMotion: true, runningInfiniteAnimations: [], interactiveCount: 5, scrollW: 1280, clientW: 1280, ...over,
 });
 const stops = (n, inMainAt) => Array.from({ length: n }, (_, i) => ({ name: `stop ${i}`, inMain: i >= inMainAt }));
 const clean = () => ({
@@ -18,7 +18,7 @@ const clean = () => ({
     axe: { Home: [], Inbox: [] }, keys: { tabs: 3, enters: 2 },
   },
   phone: { home: { measure: measure({ viewport: { w: 390, h: 844 } }), cue: { y: 230, h: 44, w: 300 } }, inbox: { measure: measure(), questionVisible: true } },
-  lookOnly: { blocked: [], reachedServer: [], refusedPresses: [] }, console: { errors: [], pageErrors: [] }, words: [],
+  guard: { armed: true }, lookOnly: { blocked: [], reachedServer: [], refusedPresses: [] }, console: { errors: [], pageErrors: [] }, words: [],
 });
 
 test("a clean journey finds no cold spots and says why things are warm", () => {
@@ -100,4 +100,45 @@ test("helpers", () => {
   assert.equal(tabsBeforeMain([{ inMain: false }, { inMain: false }, { inMain: true }]), 2);
   assert.equal(tabsBeforeMain([{ inMain: false }]), null);
   assert.equal(numberBefore("Waiting on you · 7", /waiting on you\s*·\s*(\d+)/i), 7);
+});
+
+test("a loop on any screen survives incomplete evidence elsewhere", () => {
+  for (const device of ["desktop", "phone"]) {
+    for (const screen of ["home", "inbox"]) {
+      const ev = clean();
+      ev[device][screen].measure.runningInfiniteAnimations = ["pulse"];
+      delete ev[device === "phone" ? "desktop" : "phone"].home.measure;
+      const f = buildFindings(ev);
+      assert.ok(f.cold.some((c) => c.id === "motion-under-reduce"));
+      assert.ok(!f.warm.some((w) => w.id === "motion-calm"));
+      assert.ok(f.unknowns.some((s) => /animation/i.test(s)));
+    }
+  }
+});
+
+test("missing measurements cannot create positive findings", () => {
+  for (const value of [null, undefined]) {
+    const ev = clean();
+    ev.phone.inbox.measure.runningInfiniteAnimations = value;
+    ev.desktop.inbox.measure.smallTargets = value;
+    const f = buildFindings(ev);
+    assert.ok(!f.warm.some((w) => ["motion-calm", "targets-44"].includes(w.id)));
+    assert.ok(f.unknowns.some((s) => /Inbox on a phone/.test(s)));
+    assert.ok(f.unknowns.some((s) => /Inbox on a desktop/.test(s)));
+  }
+  assert.deepEqual(buildFindings({}).warm, []);
+});
+
+test("the look-only claim needs a verified guard and observed counts", () => {
+  for (const change of [{ guard: {} }, { lookOnly: {} }, { lookOnly: { reachedServer: [] } },
+    { lookOnly: { blocked: [], reachedServer: [{}] } }]) {
+    const f = buildFindings({ ...clean(), ...change });
+    assert.ok(!f.warm.some((w) => w.id === "look-only-held"));
+  }
+});
+
+test("a recommendation label does not prove the order of choices", () => {
+  const ev = clean();
+  ev.desktop.inbox.measure.bodyText = "1. Keep\n2. Take (Recommended)";
+  assert.ok(!buildFindings(ev).warm.some((w) => w.id === "recommended-first"));
 });
