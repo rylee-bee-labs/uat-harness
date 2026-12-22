@@ -23,7 +23,7 @@ For every URL it loads the real page in headless Chromium and:
     report.md (run metadata, PROBLEM/note findings grouped, and what the check does
     NOT prove)
 
-Configuration (environment variables; see README.md for the full table):
+Configuration (environment variables; see docs/agent-reference.md for the full table):
   UAT_NODE_MODULES   path to an existing node_modules with @playwright/test + axe-core
                      (otherwise ./node_modules in this repo, otherwise a bare require)
   UAT_READONLY       unset or 1 (default) = read-only: every non-GET HTTP request is
