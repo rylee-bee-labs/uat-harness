@@ -10,7 +10,7 @@ permissions:
   contents: read
 jobs:
   contract-freshness:
-    uses: rylee-bee-labs/ci-harness/.github/workflows/reusable-contract-freshness.yml@60fa1e71aee3b551a5500eb807439670706c3707
+    uses: rylee-bee-labs/ci-harness/.github/workflows/reusable-contract-freshness.yml@e922800e643eb6f437fa646bdbc0a9f650c25498
     with:
       manifest-path: ".project/contracts/adoption.yaml"
       runs-on: ${{ vars.CI_RUNNER_LIGHT || vars.CI_RUNNER || 'ubuntu-latest' }}
