@@ -147,8 +147,8 @@ What a run does, in order:
 2. **Self-tests the look-only guard.** A test write and a test off-origin request must both be stopped, or the run
    is NOT RUN.
 3. Walks the journey at 1280x800 with the keyboard only (a scripted newcomer; no model).
-4. Glances at a 390x844 phone with touch emulation.
-5. Checks the outcome against the seed data (the oracle).
+4. Checks the outcome against the seed data (the oracle).
+5. Glances at a 390x844 phone with touch emulation.
 
 Outputs under `--out`:
 
