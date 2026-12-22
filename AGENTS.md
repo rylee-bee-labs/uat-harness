@@ -12,15 +12,16 @@ npm ci && npx playwright install --with-deps chromium
 npm run check && npm test
 ```
 
-CI uses Node 22. `npm run check` is syntax only. `npm test` runs the browser-free unit tests, then the Playwright fixtures (E01 token
-scoping, E02 read-only, E03 redaction). Before claiming a behaviour change works, run the smoke test and read
-`report.md` (recipe: `docs/agent-reference.md`, "Commands").
+CI uses Node 22. `npm run check` is syntax only. `npm test` runs the browser-free unit tests, then the Playwright
+fixtures (E01 token scoping, E02 read-only, E03 redaction, J01 and J02 journey mode). Before claiming a behaviour
+change works, run the smoke test and read `report.md` (recipe: `docs/agent-reference.md`, "Commands").
 
 ## Do not touch
 
 - Redaction stays inside the driver, before promotion; a scrub failure withholds everything (fail closed).
-- Findings are never pass/fail: only an unreachable page exits non-zero. Read-only is the default (`UAT_READONLY`):
-  never point it at live mutating endpoints. Journeys run only against a fixture the harness started, look-only.
+- Findings are never pass/fail: only a run that could not finish exits non-zero (an unreachable page, a timeout, a
+  failed redaction). Read-only is the default (`UAT_READONLY`): never point it at live mutating endpoints. Journeys
+  run only against a fixture the harness started, look-only.
 - `@playwright/test` and `axe-core` stay in `dependencies` (consumers install this repo as a package).
 - The click and navigation rules in the driver's comments: read them before editing (`docs/agent-reference.md`, "Load-bearing rules").
 - `tests/unit/library-seam.test.cjs` pins the six exports other repos' UAT commands borrow: changing one reaches them.

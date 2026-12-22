@@ -46,14 +46,15 @@ New here? `npm test` is the one thing you can try right now, [AGENTS.md](AGENTS.
 
 ## What this is
 
-The estate's user-acceptance driver and its contract map. Point it at a URL and it drives that page
-for real in a real browser — clicking, tapping and typing — then tells you what changed, what broke
-and what the accessibility scan says, in plain words.
+The estate's user-acceptance driver and its contract map (which turns accessibility rule ids into plain
+words). Point it at a URL and it clicks, taps and types on that page in a real browser. Then it tells you, in
+plain words, what changed, what broke and what the accessibility scan says.
 
 ## Is it running?
 
 The harness is an **on-demand CLI, not a resident service**. Whether the
-current checkout passes is **UNKNOWN** until tested on this machine:
+current checkout passes is **UNKNOWN** until tested on this machine. Install the
+dependencies first (next section), then run:
 
 ```sh
 npm test
@@ -78,28 +79,30 @@ python3 uat.py http://127.0.0.1:PORT/sample.html --out runs/smoke
 ```
 
 That last command clicks, taps and types for real. Read-only mode is on by default: it blocks
-non-GET HTTP requests, service workers and WebSocket messages, but **not** server mutation, so a
+non-GET HTTP requests, service workers and WebSocket messages. It does **not** stop server mutation, so a
 `GET` with side effects still runs. Never point it at a production form that emails someone, a live
 payment flow, or anything you cannot afford to be clicked on for real.
 
 ## Where to read more
 
-- [`AGENTS.md`](AGENTS.md) — the front page for agents.
-- [`docs/agent-reference.md`](docs/agent-reference.md) — the load-bearing rules in full, environment variables, what the driver writes, its tests and the full file inventory.
-- [`uat.py`](uat.py) — the entry point. Run it with no arguments for usage.
-- [`contract-map.json`](contract-map.json) — axe-core rule ids mapped to plain-words contract
+- [`AGENTS.md`](AGENTS.md): the front page for agents.
+- [`docs/agent-reference.md`](docs/agent-reference.md): the rules in full, environment variables, what the driver writes, its tests and the full file inventory.
+- [`uat.py`](uat.py): the entry point. Run it with no arguments for usage.
+- [`contract-map.json`](contract-map.json): axe-core rule ids mapped to plain-words contract
   clauses.
 
 ## Play-Nice contract pin
 
-The [adoption manifest](.project/contracts/adoption.yaml) pins shared behavioral rules from [Play-Nice](https://github.com/rylee-bee-labs/play-nice-contracts). [Contract-freshness CI](.github/workflows/contract-freshness.yml) checks pin currency on PRs, default-branch pushes and weekly. A current pin does not prove real-browser acceptance, running services, deployed state, or authorization; `playnice check` and repo-specific tests are independent checks.
+The [adoption manifest](.project/contracts/adoption.yaml) pins shared behavioral rules from [Play-Nice](https://github.com/rylee-bee-labs/play-nice-contracts). [Contract-freshness CI](.github/workflows/contract-freshness.yml) checks on PRs, on default-branch pushes and weekly whether the pin is current. A current pin does not prove real-browser acceptance, running services, deployed state, or authorization. `playnice check` and repo-specific tests are separate checks.
 
 ## Journey mode (Phase 1, experimental)
 
-`uat.py` checks a page. A **journey** tries a goal the way a person would: a newcomer starts at the front door,
-uses the keyboard, and the report says in plain words whether it got there, what felt warm, what felt cold, and
-which words it did not know. It runs only against a local copy of a built app with fictional data that the harness
-starts itself, and it is look-only: every write is stopped in the browser, and each run proves the guard first.
+`uat.py` checks a page. A **journey** tries a goal the way a person would: a scripted newcomer starts at the front
+door and uses the keyboard. The report says in plain words whether it got there, what felt warm, what felt cold, and
+which words it did not know.
+
+A journey runs only against a local copy of a built app, with fictional data, that the harness starts itself. It is
+look-only: every write is stopped in the browser, and each run proves that guard works before it starts.
 
 ```sh
 npm install && npx playwright install chromium
