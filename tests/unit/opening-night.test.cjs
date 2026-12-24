@@ -62,7 +62,8 @@ test("a later pass hides no earlier failure", () => {
 
 test("a healthy build raises no alarm, and nobody claims delight or a real device for it", () => {
   const r = record(piece("replay", both), piece("tablet", [ok("device")]));
-  assert.deepEqual([r.conclusive.length, r.unresolved, r.noticed, r.rejected], [3, [], [], []]);
+  assert.deepEqual([r.conclusive, r.unresolved, r.noticed, r.rejected], [["rules", "touch"], ["device"], [], []]);
+  assert.equal(row(r, "device")[0].verdict, "UNKNOWN");
   const page = render(REQUEST, r);
   assert.match(page, /- Failed: none/);
   assert.match(page, /\| delight \| the owner's \|/);
@@ -119,24 +120,26 @@ test("in the made-up Project Home only the asker's own fields say the asker's na
 });
 
 // The command itself. `tester` is what the made-up tester does, with `build` and `out` in its hands.
-function night(tester, over = {}) {
+function night(tester, over = {}, { location = "build", args = [] } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "uat-opening-night-"));
-  const build = path.join(dir, "build");
-  fs.mkdirSync(build);
+  const build = path.join(dir, location);
+  fs.mkdirSync(build, { recursive: true });
   fs.writeFileSync(path.join(build, "index.html"), "<h1>Demo</h1>");
   fs.writeFileSync(path.join(dir, "tester.cjs"), `const fs = require("fs"), [build, out] = process.argv.slice(2);
-const leave = (s) => fs.writeFileSync(out + "/summary.json", JSON.stringify(s)); const walk = ${JSON.stringify(walk())}; ${tester}`);
+const leave = (s) => fs.writeFileSync(out + "/summary.json", JSON.stringify(s)); const walk = ${JSON.stringify(walk())};
+walk.build = require(${JSON.stringify(path.join(ROOT, "opening_night.cjs"))}).hashBuild(build); ${tester}`);
   const request = { product: "Demo", offered: "a page", fixture: "demo", budget_s: 20,
     runs: [{ id: "glance", reads: "journey", command: ["node", "{build}/../tester.cjs", "{build}", "{out}"] }],
     questions: [{ id: "reach", ask: "Is it reached?", row: "usability", run: "glance", answer: "reach", sees: "player" }], ...over };
   fs.writeFileSync(path.join(dir, "request.json"), JSON.stringify(request));
   const out = path.join(dir, "out");
-  const ran = spawnSync(process.execPath, [path.join(ROOT, "opening_night.cjs"), path.join(dir, "request.json"), "--build", build, "--label", "demo build", "--out", out], { encoding: "utf8" });
+  const ran = spawnSync(process.execPath, [path.join(ROOT, "opening_night.cjs"), path.join(dir, "request.json"), "--build", build, "--label", "demo build", "--out", out, ...args], { encoding: "utf8" });
   const file = path.join(out, "record.json");
-  const kept = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : null;
+  const kept = fs.statSync(file, { throwIfNoEntry: false })?.isFile() ? JSON.parse(fs.readFileSync(file, "utf8")) : null;
   const left = fs.readdirSync(dir, { recursive: true }).filter((f) => !/^(build|request|tester)/.test(f));
+  const intact = fs.existsSync(path.join(build, "index.html"));
   fs.rmSync(dir, { recursive: true, force: true });
-  return { status: ran.status, said: ran.stdout + ran.stderr, reach: kept && kept.rows[0], left };
+  return { intact, status: ran.status, said: ran.stdout + ran.stderr, reach: kept && kept.rows[0], left };
 }
 
 test("one command leaves a record and a receipt", () => {
@@ -161,7 +164,9 @@ test("a tester past its time is stopped, and what it left does not count", () =>
 });
 
 test("when the record would tell something private, nothing at all is left behind", () => {
-  const n = night('fs.writeFileSync(out+"/screen.txt","half a screen");leave({...walk,journey:"seen at 192.168.1.20"})');
+  const address = [192, 168, 1, 20].join(".");
+  assert.ok(!fs.readFileSync(__filename, "utf8").includes(address));
+  const n = night(`fs.writeFileSync(out+"/screen.txt","half a screen");leave({...walk,journey:"seen at ${address}"})`);
   assert.equal(n.status, 1);
   assert.match(n.said, /nothing was published/);
   assert.deepEqual(n.left, ["out"], "an empty folder and no more");
@@ -172,3 +177,73 @@ test("a request it cannot use is refused before anything starts", () => {
   assert.equal(n.status, 2);
   assert.deepEqual(n.left, []);
 });
+
+test("missing or unfamiliar discovery never becomes goal-only", () => {
+  for (const newcomer of [undefined, "hinted"]) {
+    assert.throws(() => readers.journey.read(walk({ newcomer })), /does not know/);
+  }
+  assert.equal(readers.journey.read(walk({ newcomer: "goal-only" }))[0].discovery, "goal-only");
+});
+
+test("only the observed input and device can settle a combination", () => {
+  const request = require("../../journeys/project-home/quick-glance.request.json");
+  const keyboard = request.questions[0].on;
+  const check = (on, requested) => settle({ ...request, questions: [{ ...request.questions[0], on: requested }] },
+    { build: { sha256: TODAY } }, [piece("glance", readers.journey.read(walk({ on })))]).rows[0];
+  const mismatch = check(keyboard, "touch, phone");
+  assert.deepEqual([mismatch.verdict, mismatch.on], ["NOT VERIFIED", keyboard]);
+  assert.equal(check(undefined, keyboard).verdict, "NOT VERIFIED");
+  assert.equal(check(keyboard, keyboard).verdict, "PASS");
+});
+
+test("unbound and stale summaries cannot settle an unchanged build", () => {
+  for (const build of [undefined, { sha256: TODAY }]) {
+    assert.equal(night(`leave({...walk, build: ${JSON.stringify(build)}})`).reach.verdict, "NOT VERIFIED");
+  }
+});
+
+test("a different build cannot add an unsolicited failure to the receipt", () => {
+  const r = record(piece("replay", [ok("saving", { verdict: "FAIL" })], { build: "other" }));
+  assert.deepEqual(r.noticed, []);
+  assert.match(render(REQUEST, r), /- Failed: none/);
+});
+
+test("promotion and staging cannot remove a nested build", () => {
+  for (const name of ["private", ".staging", "record.json", "receipt.md"]) {
+    const n = night("", {}, { location: path.join("out", name, "build") });
+    assert.deepEqual([n.status, n.intact], [2, true], name);
+  }
+});
+
+test("attempts must be a whole count", () => {
+  for (const count of ["1.5", ""]) {
+    const n = night("", {}, { args: ["--attempts", count] });
+    assert.equal(n.status, 2);
+    assert.deepEqual(n.left, []);
+  }
+});
+
+for (const interrupt of [false, true]) {
+  test(`${interrupt ? "interruption" : "timeout"} stops a stubborn descendant before returning`, async (t) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "night-child-"));
+    const marker = path.join(dir, "heartbeat");
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const descendant = `
+      const fs = require("fs"), marker = ${JSON.stringify(marker)};
+      process.on("SIGTERM", () => {});
+      fs.writeFileSync(marker, String(process.pid));
+      setInterval(() => fs.appendFileSync(marker, "."), 25);
+      setTimeout(() => process.exit(), 10000);
+      ${interrupt ? 'process.kill(Number(process.argv[1]), "SIGINT");' : ""}
+    `;
+    const n = night(`
+      require("child_process").spawn(process.execPath, ["-e", ${JSON.stringify(descendant)}, String(process.ppid)], { stdio: "ignore" });
+      setInterval(() => {}, 1000);
+    `, { budget_s: interrupt ? 5 : 1 });
+    const pulse = fs.readFileSync(marker, "utf8");
+    assert.equal(n.status, interrupt ? 130 : 0, n.said);
+    if (interrupt) assert.deepEqual(n.left, ["out"]);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    assert.equal(fs.readFileSync(marker, "utf8"), pulse);
+  });
+}

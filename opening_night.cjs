@@ -27,6 +27,7 @@ const { render } = require("./lib/opening-night/receipt.cjs");
 const readers = require("./lib/opening-night/readers.cjs");
 
 class Unusable extends Error {}
+class Interrupted extends Error {}
 
 // Every file that counts, by name and content. `files` are paths inside the root; without them, the whole root.
 function hashBuild(root, files = ["."]) {
@@ -46,18 +47,43 @@ function hashBuild(root, files = ["."]) {
 }
 
 function start(argv, { cwd, seconds, log }) {
-  return new Promise((done) => {
+  return new Promise((done, reject) => {
     const t0 = Date.now();
     // The game's replay borrows this checkout's guard and its zip module; a caller's own choice wins.
     const env = { UAT_HARNESS: __dirname, UAT_NODE_MODULES: path.join(__dirname, "node_modules"), ...process.env };
     const out = fs.openSync(log, "w");
     const child = spawn(argv[0], argv.slice(1), { cwd, env, detached: true, stdio: ["ignore", out, out] });
-    let late = false;
-    const stopAll = (signal) => { try { process.kill(-child.pid, signal); } catch (_) { /* already gone */ } };
-    const timer = setTimeout(() => { late = true; stopAll("SIGTERM"); setTimeout(() => stopAll("SIGKILL"), 3000).unref(); }, seconds * 1000);
-    const end = (exit, ended) => { clearTimeout(timer); fs.closeSync(out); done({ exit, ended, seconds: Math.round((Date.now() - t0) / 100) / 10 }); };
+    let cleanup;
+    let interrupted = false;
+    const stopAll = (signal) => {
+      try { process.kill(-child.pid, signal); }
+      catch (e) { if (e.code !== "ESRCH") throw e; }
+    };
+    // The leader can exit on TERM while its descendants keep writing.
+    const stop = () => {
+      if (cleanup || !child.pid) return;
+      stopAll("SIGTERM");
+      cleanup = new Promise((resolve) => setTimeout(resolve, 3000)).then(() => stopAll("SIGKILL"));
+    };
+    const interrupt = () => { interrupted = true; stop(); };
+    process.on("SIGINT", interrupt);
+    process.on("SIGTERM", interrupt);
+    const timer = setTimeout(stop, seconds * 1000);
+    const end = async (exit, ended) => {
+      clearTimeout(timer);
+      fs.closeSync(out);
+      try {
+        await cleanup;
+        if (interrupted) throw new Interrupted();
+        done({ exit, ended, seconds: Math.round((Date.now() - t0) / 100) / 10 });
+      } catch (e) { reject(e); }
+      finally {
+        process.off("SIGINT", interrupt);
+        process.off("SIGTERM", interrupt);
+      }
+    };
     child.on("error", (e) => end(null, `it could not start (${e.code || "unknown reason"})`));
-    child.on("exit", (code) => end(code, late ? `it was stopped after ${seconds} s` : "finished"));
+    child.on("exit", (code) => end(code, cleanup ? `it was stopped after ${seconds} s` : "finished"));
   });
 }
 
@@ -69,19 +95,35 @@ async function attempt(run, n, request, root, stage) {
   const argv = run.command.map((a) => a.replaceAll("{build}", root).replaceAll("{out}", out));
   const ran = await start(argv, { cwd: __dirname, seconds: request.budget_s, log: path.join(out, "command.log") });
   const after = hashBuild(root, request.files).sha256;
-  const piece = { run: run.id, attempt: n, ...ran, build: before === after ? before : `changed while it ran: ${after}`, answers: [], evidence };
+  const piece = { run: run.id, attempt: n, ...ran, build: null, answers: [], evidence };
   const { file, read } = readers[run.reads];
   const text = fs.existsSync(path.join(out, file)) ? fs.readFileSync(path.join(out, file), "utf8") : null;
   if (ran.ended === "finished" && text === null) piece.ended = `it ended with exit ${ran.exit} and left no ${file}`;
-  else if (ran.ended === "finished") try { piece.answers = read(JSON.parse(text)); } catch (e) { piece.unreadable = e instanceof SyntaxError ? `its ${file} is not whole` : e.message; }
+  else if (ran.ended === "finished") try {
+    const report = JSON.parse(text);
+    piece.answers = read(report);
+    // Only the runner can say which files it used. Stable local files alone prove nothing.
+    piece.build = before === after ? report.build?.sha256 : "changed during the attempt";
+  } catch (e) { piece.unreadable = e instanceof SyntaxError ? `its ${file} is not whole` : e.message; }
   return piece;
+}
+
+// Resolve existing symlink parents even when the output folder is new.
+function canonical(dir) {
+  if (fs.existsSync(dir)) return fs.realpathSync(dir);
+  return path.join(canonical(path.dirname(dir)), path.basename(dir));
+}
+
+function contains(parent, child) {
+  const rel = path.relative(parent, child);
+  return rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
 }
 
 async function main(argv) {
   const value = (name) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
   const file = argv.find((a, i) => !a.startsWith("--") && !["--build", "--label", "--out", "--attempts"].includes(argv[i - 1]));
-  const attempts = Number(value("--attempts") || 1);
-  if (!file || !["--build", "--label", "--out"].every(value) || !(attempts >= 1 && attempts <= 20)) {
+  const attempts = argv.includes("--attempts") ? Number(value("--attempts")) : 1;
+  if (!file || !["--build", "--label", "--out"].every(value) || !Number.isInteger(attempts) || !(attempts >= 1 && attempts <= 20)) {
     throw new Unusable('usage: node opening_night.cjs REQUEST.json --build DIR --label "what this build is" --out DIR [--attempts N, 1 to 20]');
   }
   let request;
@@ -92,12 +134,12 @@ async function main(argv) {
   const root = path.resolve(value("--build"));
   const build = { label: value("--label"), ...hashBuild(root, request.files) };
   const outDir = path.resolve(value("--out"));
-  if (!path.relative(root, outDir).startsWith("..")) throw new Unusable("--out is inside the build, so writing there would change it");
+  for (const [source, dest] of [[root, outDir], [canonical(root), canonical(outDir)]]) {
+    if (contains(source, dest) || contains(dest, source)) throw new Unusable("--out and the build must be separate folders");
+  }
   const stage = stageDirFor(outDir);
   fs.rmSync(stage, { recursive: true, force: true });
   fs.mkdirSync(stage, { recursive: true });
-  const leave = () => { fs.rmSync(stage, { recursive: true, force: true }); process.exit(130); };
-  process.on("SIGINT", leave); process.on("SIGTERM", leave);
   try {
     const pieces = [];
     for (const run of request.runs) for (let n = 1; n <= attempts; n += 1) pieces.push(await attempt(run, n, request, root, stage));
@@ -112,7 +154,11 @@ async function main(argv) {
 }
 
 if (require.main === module) {
-  main(process.argv.slice(2)).catch((e) => { console.error(e instanceof Unusable ? e.message : `nothing was published: ${e.message}`); process.exit(e instanceof Unusable ? 2 : 1); });
+  main(process.argv.slice(2)).catch((e) => {
+    if (e instanceof Interrupted) process.exit(130);
+    console.error(e instanceof Unusable ? e.message : `nothing was published: ${e.message}`);
+    process.exit(e instanceof Unusable ? 2 : 1);
+  });
 }
 
 module.exports = { hashBuild };
