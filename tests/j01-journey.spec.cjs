@@ -38,6 +38,7 @@ test("J01: the newcomer gets there, the harness verifies by oracle, nothing is w
     expect(summary.verdict).toBe("PASS");
     expect(summary.verified_by).toBe("oracle");
     expect(summary.look_only.reached_server).toBe(0);
+    expect(summary.unanswered).toEqual([]);                        // the made-up server knew every call
     expect(summary.look_only.blocked).toBeGreaterThan(0);          // the page's own POST on load was stopped in the browser
     const report = fs.readFileSync(path.join(out, "report.md"), "utf8");
     expect(report).toMatch(/Got there\? PASS/);

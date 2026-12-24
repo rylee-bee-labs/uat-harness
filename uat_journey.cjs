@@ -288,6 +288,7 @@ async function main() {
       keys: ev.desktop.keys, cold: findings.cold.map((c) => ({ id: c.id, severity: c.severity, title: c.title })),
       warm: findings.warm.map((w) => ({ id: w.id, title: w.title })),
       look_only: { blocked: blocked.length, reached_server: ev.lookOnly.reachedServer.length },
+      unanswered: [...new Set(ev.unmocked)].sort(), // calls the seed data does not know: it is older than the app
     };
     fs.writeFileSync(path.join(stage, "summary.json"), JSON.stringify(summary, null, 2) + "\n");
     fs.writeFileSync(path.join(stage, "private", "evidence.json"), JSON.stringify(ev, null, 2) + "\n");

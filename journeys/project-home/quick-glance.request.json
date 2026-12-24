@@ -1,0 +1,15 @@
+{
+  "product": "Project Home",
+  "offered": "Home and the Inbox: is the one thing waiting on me easy to reach?",
+  "fixture": "project-home-mocked",
+  "budget_s": 180,
+  "runs": [
+    { "id": "glance", "reads": "journey", "command": ["node", "uat_journey.cjs", "journeys/project-home/quick-glance.json", "--dist", "{build}", "--out", "{out}"] }
+  ],
+  "questions": [
+    { "id": "reach", "ask": "Can the keyboard reach the one thing that waits, and who asked?", "row": "usability", "run": "glance", "answer": "reach", "sees": "player", "discovery": "scripted", "on": "keyboard, 1280 by 800" },
+    { "id": "find", "ask": "Does somebody find it without being told where to go?", "row": "usability", "run": "glance", "answer": "reach", "sees": "player", "discovery": "goal-only", "on": "keyboard, 1280 by 800" },
+    { "id": "look-only", "ask": "Did the walk leave the app's data alone?", "row": "data truth", "run": "glance", "answer": "look-only" },
+    { "id": "resume", "ask": "After an interruption, is the unfinished thing easy to find again?", "row": "save and reload" }
+  ]
+}
