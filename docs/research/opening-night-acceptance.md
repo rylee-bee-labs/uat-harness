@@ -1,6 +1,11 @@
 # Opening Night | Acceptance across apps and games
 
-**Draft for review · 2026-12-23 · No runtime, policy or CI changes**
+> Status: Current (2026-12-24): a proposal. Nothing here is built or authorized, and it changes no runtime, policy or
+> CI. It adds one shared evidence record to the plan in force,
+> [Human-shaped UAT, part 2](../superpowers/plans/2026-12-05-human-shaped-uat-part-2.md), which keeps its own order and
+> owner decisions. Testing the testers on planted defects stays that plan's Phase B; the qualification cases below test
+> only the record. The model newcomer stays parked (owner, 2026-11-04), so "goal-only" below means a person until that
+> changes.
 
 A player can win in the rules engine, yet get stuck because no tap makes the winning move. An app can save a draft and still leave the returning writer unable to find it. Ask three questions separately. Is the outcome possible? Can someone reach it through the interface? Can they discover it without being told where to press?
 
@@ -12,7 +17,7 @@ A player can win in the rules engine, yet get stuck because no tap makes the win
 | --- | --- | --- |
 | [Browser driver](../../uat.py) and [agent reference](../agent-reference.md) | Real inputs, two viewport checks, axe and evidence collection | Report which inputs and viewports actually ran. Keep emulation distinct from hardware. |
 | [Journey runner](../../uat_journey.cjs) and [report](../../lib/journey/report.cjs) | The scripted walk and verdict currently understand an inbox and who is waiting. Unreached evidence can be unknown. | First wrap the existing summary. Later move these questions to a product-owned verifier, keeping the original fixture as a compatibility test. |
-| [Game replay design](domain-driver-replay.md) and [library contract test](../../tests/unit/library-seam.test.cjs) | Products own the rules, legal actions, tapes and player strategy. The harness lends six guarded browser functions. | Keep those exports stable. Share setup only after a second game repeats it. |
+| [Game replay design](domain-driver-replay.md) and [library contract test](../../tests/unit/library-seam.test.cjs) | Products own the rules, legal actions, tapes and player strategy. The harness lends six functions: the fixture server and its identity check, two request guards, the fixture's request decision and the artifact finalizer. | Keep those exports stable. Share setup only after a second game repeats it. |
 | [Artifact finalization](../../lib/artifacts.cjs) and [offer receipt](../offer-receipt.md) | Private staging, redaction before promotion and a human-facing account of the exact build | Generate a draft of the existing receipt from approved fields. Show the build first. Keep craft as observations and delight with the owner. |
 
 The caller schedules commands and owns any release policy. A product can fail its rules tests. A harness finding alone never changes its exit policy. A nightly coordinator can retain evidence from successful checks when another check stops, provided it labels the run incomplete. No new daemon, model dependency or universal game engine.
@@ -33,7 +38,7 @@ For each attempt retain the check ID, attempt ID, seed or tape when applicable, 
 
 ### Worked example • illustrative data only
 
-A synthetic game build completes its rules replay. The same move cannot be performed through touch. The last device check never starts. The report writer still exits successfully. The correct receipt preserves **both** the failure and the gap.
+A synthetic game build completes its rules replay. The tape's taps for the same move do not make it. The last device check never starts. The report writer still exits successfully. The correct receipt preserves **both** the failure and the gap.
 
 ```json
 {
@@ -44,8 +49,8 @@ A synthetic game build completes its rules replay. The same move cannot be perfo
   "requested": ["rules", "touch", "device"],
   "execution": {"report_exit": 0, "coverage": "partial"},
   "rows": [
-    {"id":"rules","attempt":1,"verdict":"PASS","sees":"oracle","evidence":"ev1","reason":"Move 7 accepted by the rules."},
-    {"id":"touch","attempt":1,"verdict":"FAIL","sees":"player","evidence":"ev2","reason":"No allowed tap sequence produced move 7."},
+    {"id":"rules","attempt":1,"verdict":"PASS","sees":"oracle","discovery":"scripted","evidence":"ev1","reason":"Move 7 accepted by the rules."},
+    {"id":"touch","attempt":1,"verdict":"FAIL","sees":"player","discovery":"scripted","evidence":"ev2","reason":"The tape's taps for move 7 did not make the move."},
     {"id":"device","attempt":1,"verdict":"NOT RUN","reason":"Physical device unavailable."}
   ],
   "conclusive": ["rules", "touch"],
@@ -55,13 +60,13 @@ A synthetic game build completes its rules replay. The same move cannot be perfo
 
 Receipt preview, with the build shown above it
 
-> **Failed** · Move 7 works in the rules but cannot be made by tapping.
+> **Failed** · Move 7 works in the rules, but the taps recorded for it did not make it.
 >
 > **Not run** · Physical device unavailable. Two of three questions have evidence.
 >
 > **Only a person can check** · Does the interaction make sense on the device?
 
-The touch executor sees the interface and follows a prescribed tape. That establishes reachability only. It earns no discoverability credit. The fixture ID is a teaching placeholder. A real run must bind to the exact artifact digest.
+The touch executor sees the interface and follows a prescribed tape. A pass would show that the move can be reached, and nothing about whether a newcomer finds it. A failure shows that these taps did not work, never that no taps could. The fixture ID is a teaching placeholder. A real run must bind to the exact artifact digest.
 
 ### Qualification cases for the first implementation
 
@@ -109,7 +114,7 @@ Start with fast checks on touched paths. Rotate exploration and device combinati
 - [Hypothesis stateful testing](https://hypothesis.readthedocs.io/en/latest/stateful.html) · Generate short sequences against a reference model. Start with edit, cancel and undo.
 - [W3C accessibility evaluation](https://www.w3.org/WAI/test-evaluate/) · Pair automated checks with real assistive technology and people. Preserve unanswered questions.
 - [Inspector](https://arxiv.org/abs/2207.08379) · Explore a canvas using pixels only. Compare with an instrumented walk on the same map.
-- [Google Testing Blog on coverage](https://testing.googleblog.com/2020/08/code-coverage-best-practices.html?hl=uk_UA) · Change one behavior in a disposable fixture and verify the expected check notices it.
+- [Google Testing Blog on coverage](https://testing.googleblog.com/2020/08/code-coverage-best-practices.html) · Change one behavior in a disposable fixture and verify the expected check notices it.
 - [Go-Explore](https://arxiv.org/abs/1901.10995) · Return to less-visited states before exploring further. Count distinct meaningful states within a fixed action budget.
 - [Zeller and Hildebrandt on delta debugging](https://www.st.cs.uni-saarland.de/papers/tse2002/) · Reduce a reproducible input sequence while preserving the original symptom.
 - [NIST SP 800-142](https://csrc.nist.gov/pubs/sp/800/142/final) · Cover interaction pairs across inputs and viewports, then add explicit high-risk combinations.

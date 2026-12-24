@@ -38,3 +38,5 @@ portable session and tape artifacts that VEFR itself owns.
 Next step: nothing, until a second game repeats the same wiring. Then extract one shared function, not
 a runtime API. The seam is documented in `docs/research/domain-driver-replay.md` ("Game decks") and
 pinned by `tests/unit/library-seam.test.cjs`.
+A proposal for one evidence record shared by app journeys and game replays, with a first slice that uses only
+existing commands, is in `docs/research/opening-night-acceptance.md`.
