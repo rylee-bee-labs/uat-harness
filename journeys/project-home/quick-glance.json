@@ -13,8 +13,8 @@
   },
   "budget": { "seconds": 60, "max_tabs_per_step": 40 },
   "steps": [
-    { "id": "find-waiting", "say": "Find the way to what is waiting on me", "cues": ["waiting for you", "waiting on you", "needs you", "need you", "inbox"] },
-    { "id": "open-first-item", "say": "Open the first thing waiting on me", "region_cues": ["waiting on you"], "needs_disclosure": true }
+    { "id": "find-waiting", "say": "Find the way to what is waiting on me", "cues": ["waiting for you", "waiting on you", "needs you", "need you"] },
+    { "id": "open-first-item", "say": "Open the first thing waiting on me", "cues": ["more about"], "region_cues": ["waiting on you"], "needs_disclosure": true }
   ],
   "oracle": { "what_needs_me": "{planted.question}", "who_is_waiting": ["{planted.asker}"] },
   "jargon_file": "jargon.json",

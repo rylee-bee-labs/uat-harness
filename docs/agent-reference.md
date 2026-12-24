@@ -19,7 +19,7 @@ Full inventory is the next section.
 - `uat_journey.cjs`, `lib/journey/`, `journeys/<product>/`: journey mode (Phase 1): a scripted newcomer
   walks a LOCAL fixture, look-only, and writes a plain-language report. Any journey change.
 - `contracts/`, `contract-map.json`: templates, and the map from axe rules to contract clauses. Docs only.
-- `tests/unit/library-seam.test.cjs`: pins the six exports a game's own UAT command borrows (fixture server and identity check, CDP and WebSocket guards, fixture decision, finalizer; see `docs/research/domain-driver-replay.md`). Changing one reaches other repos.
+- `tests/unit/library-seam.test.cjs`: pins the seven exports a game's own UAT command borrows (fixture server and identity check, CDP and WebSocket guards, fixture decision, finalizer, the build a runner served; see `docs/research/domain-driver-replay.md`). Changing one reaches other repos.
 - `uat-out/`, `runs/`: run output (gitignored). Never commit.
 
 ## Load-bearing rules
@@ -73,7 +73,8 @@ Full inventory is the next section.
 | `uat.py` | Thin wrapper: runs the driver, withholds incomplete staging, re-scans as defence in depth, prints summary | yes |
 | `uat_journey.cjs` | Journey mode CLI: start fixture, guard self-test, scripted keyboard newcomer, phone glance, oracle, report, finalize | yes, for any journey change |
 | `lib/journey/*.cjs` | `fixture-server` (loopback app + canned API), `probes` (page measures, axe), `newcomer` (look-only press rules), `findings` (warm/cold, pure), `report` (pure + public-safety check), `source-refs` (file:line) | when changing one piece |
-| `journeys/<product>/` | A journey (`<id>.json`), its seed data (`fixture-data.cjs`) and curated hard words (`jargon.json`) | to add or change a journey |
+| `opening_night.cjs`, `lib/opening-night/*.cjs` | Opening Night: asks a frozen list of questions about one build with testers that exist, and writes one record and a draft receipt. `record` (pure: which answer counts for which question), `readers` (what a runner wrote, as answers), `receipt` (the page) | to read a new runner, or change what counts as an answer |
+| `journeys/<product>/` | A journey (`<id>.json`), its seed data (`fixture-data.cjs`), curated hard words (`jargon.json`) and what Opening Night asks (`<id>.request.json`) | to add or change a journey |
 | `contract-map.json` | Maps an axe rule id to a plain-words contract clause (override with `UAT_CONTRACT_MAP`) | when mapping rules |
 | `fixtures/sample.html` | The smoke-test page (undersized targets, POST button, form) | when changing the smoke test |
 | `contracts/{personas,journeys,acceptance}/` | Templates + one example each | docs work only |
@@ -91,11 +92,12 @@ test skips silently.
 
 | Command | Defined in | Notes |
 | --- | --- | --- |
-| `npm run check` | `package.json` | `node --check` on the driver, the journey CLI and every `.cjs` under `lib/` and `journeys/`: syntax only, **not** the tests |
+| `npm run check` | `package.json` | `node --check` on the driver, the two journey commands and every `.cjs` under `lib/` and `journeys/`: syntax only, **not** the tests |
 | `npm run test:unit` | `package.json` | `node --test tests/unit/*.test.cjs`: browser-free tests |
 | `npm run test:browser` | `package.json` | `playwright test`: E01/E02/E03 and J01/J02 fixtures (chromium) |
 | `npm test` | `package.json` | unit tests then browser fixtures |
 | `npm run journey -- JOURNEY.json --dist DIR [--src DIR] [--out DIR]` | `package.json` | journey mode, see below |
+| `node opening_night.cjs REQUEST.json --build DIR --label TEXT --out DIR [--attempts N]` | `opening_night.cjs` | one record (`record.json`) and one draft receipt (`receipt.md`); exit 0 says the record was written, not that the build passed. A question nobody answered stays on the page as NOT RUN |
 | `npm run uat -- URL OUTDIR` | `package.json` | canonical safe driver; stages + redacts even without the wrapper |
 | `python3 uat.py URL [URL…] [--out DIR]` | `uat.py` | normal entry point; default out `./uat-out/<slug>-<ts>` |
 | `npm install && npx playwright install chromium` | README | only if not reusing an install via `UAT_NODE_MODULES` |

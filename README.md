@@ -109,4 +109,11 @@ npm install && npx playwright install chromium
 node uat_journey.cjs journeys/project-home/quick-glance.json --dist PATH/TO/web/dist --out runs/ph
 ```
 
-Read `report.md` in the output folder. Details, flags and limits: [`docs/agent-reference.md`](docs/agent-reference.md#journey-mode-phase-1).
+Read `report.md` in the output folder. To ask several questions about one build and get one page back, with what
+nobody checked said as plainly as what passed:
+
+```sh
+node opening_night.cjs journeys/project-home/quick-glance.request.json --build PATH/TO/web/dist --label "what this build is" --out runs/night
+```
+
+Read `receipt.md`: a draft of the [offer receipt](docs/offer-receipt.md). It never says a build is good. Details, flags and limits: [`docs/agent-reference.md`](docs/agent-reference.md#journey-mode-phase-1).

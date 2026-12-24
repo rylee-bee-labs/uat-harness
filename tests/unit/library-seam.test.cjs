@@ -1,4 +1,4 @@
-// The library seam: the six exports a game repo's own UAT command borrows to replay a recorded game behind this repo's guard
+// The library seam: the seven exports a game repo's own UAT command borrows to replay a recorded game behind this repo's guard
 // (docs/research/domain-driver-replay.md, "Game decks"). This file pins their names and the options consumers pass.
 // If a test here has to change, the change reaches other repos: say so in the PR, and update the consumers first.
 "use strict";
@@ -13,13 +13,14 @@ const SEAM = {
   "../../lib/netpolicy.cjs": ["installCdpRequestPolicy", "installWebSocketPolicy"],
   "../../lib/policy.cjs": ["decideFixtureRequest"],
   "../../lib/artifacts.cjs": ["finalizeArtifacts"],
+  "../../lib/opening-night/build.cjs": ["buildSeen"],
 };
 const { startFixtureServer, verifyIdentity } = require("../../lib/journey/fixture-server.cjs");
 const { installCdpRequestPolicy, installWebSocketPolicy } = require("../../lib/netpolicy.cjs");
 const { decideFixtureRequest } = require("../../lib/policy.cjs");
 const { finalizeArtifacts } = require("../../lib/artifacts.cjs");
 
-test("the six exports are functions, at the paths consumers load them from", () => {
+test("the seven exports are functions, at the paths consumers load them from", () => {
   let n = 0;
   for (const [file, names] of Object.entries(SEAM)) {
     for (const name of names) {
@@ -27,7 +28,7 @@ test("the six exports are functions, at the paths consumers load them from", () 
       n += 1;
     }
   }
-  assert.equal(n, 6);
+  assert.equal(n, 7);
 });
 
 test("a consumer starts a fixture from a built app, checks who it is, and stops it, with the documented options only", async () => {

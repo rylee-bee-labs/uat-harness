@@ -32,24 +32,23 @@ function buildFixture(now = Date.now()) {
     {
       id: 42, project_id: "proj-lantern-shed", question: "Pick the roof colour for the lantern shed?",
       context_md: "Three swatches are ready in the Studio.",
-      options: ["Moss green", "Dusk plum", "Honey"], options_json: "[]",
+      options: ["Fern green", "Dusk plum", "Honey"], options_json: "[]",
       recommendation: "", status: "open", decided_choice: null, created_at: iso(310),
       source_key: "mission:lantern-shed:roof", key: "mission:lantern-shed:roof", created_by: "token:pebble-agent",
       meta: { producer: "mission", reason: "decision", mission: "lantern-shed", links: [] },
     },
   ];
 
-  const attention = (over) => ({
-    kind: "owner_decision", id: "d41", project_id: PID, title: PLANTED.question, detail: "", source: "decisions",
-    raised_at: iso(95), age_min: 95, consequence: "The build waits until you answer.",
-    action: { label: "Decide it", href: "/inbox?decision=41" }, stale: false, ...over,
+  // The app builds its waiting list from the decisions, so this does too: the counts and the names agree everywhere.
+  const attentionItems = decisions.map((d) => {
+    const age = Math.round((now - Date.parse(d.created_at)) / 60000);
+    return {
+      kind: "owner_decision", id: String(d.id), project_id: d.project_id, title: d.question, detail: d.recommendation,
+      source: `decision ledger · ${d.created_by.replace("token:", "")}`, raised_at: d.created_at, age_min: age,
+      consequence: "The question stays open; agents proceed without your steer.",
+      action: { label: "Decide it", href: `/inbox?decision=${d.id}` }, stale: false, asks: true,
+    };
   });
-  // Two things wait on the user, and they are the same two cards the Inbox shows, so the counts agree.
-  const attentionItems = [
-    attention({}),
-    attention({ id: "d42", project_id: "proj-lantern-shed", title: "Pick the roof colour for the lantern shed?",
-      raised_at: iso(310), age_min: 310, action: { label: "Decide it", href: "/inbox?decision=42" } }),
-  ];
 
   const home = {
     recap: { since_last_visit: null, greeting: "Good afternoon", completed: [], active_projects: [], significant_changes: [], blockers: [], decisions_open: 2 },
@@ -94,6 +93,22 @@ function buildFixture(now = Date.now()) {
 
   const routes = {
     "/api/auth/me": { username: "ash" },
+    "/api/waiting": { count: attentionItems.length, notices: 0, items: attentionItems },
+    "/api/needs-you": { as_of: NOW_ISO, promise: { state: "needs_you", reason: "Two questions are open." },
+      items: decisions.map((d) => ({ id: String(d.id), kind: "ask", sentence: d.question, why: d.recommendation,
+        button: { label: "Decide it", href: `/inbox?decision=${d.id}`, enabled: true, reason: "" } })) },
+    "/api/missions/glance": { as_of: NOW_ISO, stale: false, stale_after_minutes: 15, age_minutes: 0, providers: [],
+      missions: [{ id: "garden-gate", short_title: "Build the garden gate", state: "waiting", state_word: "needs you", who_acts: "you",
+        tasks_done: 0, tasks_total: 1, blocked: null, note: null, priority: null, source: "mission snapshot", observed_at: NOW_ISO }],
+      waiting: decisions.map((d) => ({ kind: "decision", title: d.question, detail: null, action: "Decide it", href: `/inbox?decision=${d.id}`,
+        source: "decision ledger", observed_at: d.created_at })) },
+    "/api/missions/snapshot": { received_at: NOW_ISO, as_of: NOW_ISO, snapshot: { generated_at: NOW_ISO, missions: [] } },
+    "/api/buzz": { date: NOW_ISO.slice(0, 10), timezone: "UTC", window: { label: "24h", start: iso(1440), end: NOW_ISO }, sections: [] },
+    "/api/digest/preview": null,
+    "/api/site/stats": { schema: "site-stats/1", status: "unknown", why: "nothing has been posted yet", reported: false,
+      stale_after_hours: 36, observed_at: null, age_minutes: null, site: "", days: [], yesterday: null, notes: [], totals: null },
+    "/api/messages": { messages: [] },
+    "/api/short-names": { schema_version: 1, repositories: {}, forms: [] },
     "/api/home": home,
     "/api/home/visit": home,
     "/api/decisions": decisions,
