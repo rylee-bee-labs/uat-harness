@@ -63,7 +63,7 @@ test("a later pass hides no earlier failure", () => {
 test("a healthy build raises no alarm, and nobody claims delight or a real device for it", () => {
   const r = record(piece("replay", both), piece("tablet", [ok("device")]));
   assert.deepEqual([r.conclusive, r.unresolved, r.noticed, r.rejected], [["rules", "touch"], ["device"], [], []]);
-  assert.equal(row(r, "device")[0].verdict, "UNKNOWN");
+  assert.deepEqual([row(r, "device")[0].verdict, row(r, "device")[0].diagnostic], ["UNKNOWN", "PASS"]);
   const page = render(REQUEST, r);
   assert.match(page, /- Failed: none/);
   assert.match(page, /\| delight \| the owner's \|/);
@@ -127,7 +127,7 @@ function night(tester, over = {}, { location = "build", args = [] } = {}) {
   fs.writeFileSync(path.join(build, "index.html"), "<h1>Demo</h1>");
   fs.writeFileSync(path.join(dir, "tester.cjs"), `const fs = require("fs"), [build, out] = process.argv.slice(2);
 const leave = (s) => fs.writeFileSync(out + "/summary.json", JSON.stringify(s)); const walk = ${JSON.stringify(walk())};
-walk.build = require(${JSON.stringify(path.join(ROOT, "opening_night.cjs"))}).hashBuild(build); ${tester}`);
+walk.build = require(${JSON.stringify(path.join(ROOT, "lib/opening-night/build.cjs"))}).buildSeen(build); ${tester}`);
   const request = { product: "Demo", offered: "a page", fixture: "demo", budget_s: 20,
     runs: [{ id: "glance", reads: "journey", command: ["node", "{build}/../tester.cjs", "{build}", "{out}"] }],
     questions: [{ id: "reach", ask: "Is it reached?", row: "usability", run: "glance", answer: "reach", sees: "player" }], ...over };
@@ -204,8 +204,9 @@ test("unbound and stale summaries cannot settle an unchanged build", () => {
 
 test("a different build cannot add an unsolicited failure to the receipt", () => {
   const r = record(piece("replay", [ok("saving", { verdict: "FAIL" })], { build: "other" }));
-  assert.deepEqual(r.noticed, []);
+  assert.deepEqual([r.noticed, r.rejected[0].answer], [[], "saving"]);
   assert.match(render(REQUEST, r), /- Failed: none/);
+  assert.match(render(REQUEST, r), /Not counted: replay, saving: .* not on this build/);
 });
 
 test("promotion and staging cannot remove a nested build", () => {

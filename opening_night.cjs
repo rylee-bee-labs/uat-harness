@@ -17,53 +17,40 @@
 
 const fs = require("fs");
 const path = require("path");
-const { createHash } = require("crypto");
 const { spawn } = require("child_process");
 
 const { stageDirFor } = require("./lib/artifacts.cjs");
 const { finalizeJourney } = require("./lib/journey/finalize.cjs");
+const { Unusable, hashBuild } = require("./lib/opening-night/build.cjs");
 const { checkRequest, settle } = require("./lib/opening-night/record.cjs");
 const { render } = require("./lib/opening-night/receipt.cjs");
 const readers = require("./lib/opening-night/readers.cjs");
 
-class Unusable extends Error {}
 class Interrupted extends Error {}
+let running = false; // a tester runs: then the one who started it ends it first
 
-// Every file that counts, by name and content. `files` are paths inside the root; without them, the whole root.
-function hashBuild(root, files = ["."]) {
-  const all = new Set();
-  const walk = (p) => {
-    if (path.relative(root, p).startsWith("..")) throw new Unusable(`the build lists a file outside its folder: ${path.relative(root, p)}`);
-    const st = fs.statSync(p, { throwIfNoEntry: false });
-    if (!st) throw new Unusable(`the build has no ${path.relative(root, p) || "folder"}`);
-    if (st.isDirectory()) fs.readdirSync(p).filter((n) => n !== ".git" && n !== "node_modules").forEach((n) => walk(path.join(p, n)));
-    else all.add(path.relative(root, p));
-  };
-  files.forEach((f) => walk(path.join(root, f)));
-  if (!all.size) throw new Unusable("the build has no files");
-  const sum = createHash("sha256");
-  for (const f of [...all].sort()) sum.update(`${f}\0${createHash("sha256").update(fs.readFileSync(path.join(root, f))).digest("hex")}\n`);
-  return { sha256: sum.digest("hex"), files: all.size };
-}
-
-function start(argv, { cwd, seconds, log }) {
+function start(argv, { cwd, seconds, log, files = ["."] }) {
   return new Promise((done, reject) => {
     const t0 = Date.now();
     // The game's replay borrows this checkout's guard and its zip module; a caller's own choice wins.
-    const env = { UAT_HARNESS: __dirname, UAT_NODE_MODULES: path.join(__dirname, "node_modules"), ...process.env };
+    const env = { UAT_HARNESS: __dirname, UAT_NODE_MODULES: path.join(__dirname, "node_modules"), ...process.env, UAT_BUILD_FILES: JSON.stringify(files) };
     const out = fs.openSync(log, "w");
     const child = spawn(argv[0], argv.slice(1), { cwd, env, detached: true, stdio: ["ignore", out, out] });
+    running = true;
     let cleanup;
     let interrupted = false;
+    // Is there still somebody to tell? The leader can exit on TERM while its descendants keep writing.
     const stopAll = (signal) => {
-      try { process.kill(-child.pid, signal); }
-      catch (e) { if (e.code !== "ESRCH") throw e; }
+      try { return process.kill(-child.pid, signal); }
+      catch (e) { if (e.code !== "ESRCH") throw e; return false; }
     };
-    // The leader can exit on TERM while its descendants keep writing.
     const stop = () => {
       if (cleanup || !child.pid) return;
       stopAll("SIGTERM");
-      cleanup = new Promise((resolve) => setTimeout(resolve, 3000)).then(() => stopAll("SIGKILL"));
+      cleanup = (async () => {
+        for (let n = 0; n < 60 && stopAll(0); n += 1) await new Promise((next) => setTimeout(next, 50));
+        stopAll("SIGKILL");
+      })();
     };
     const interrupt = () => { interrupted = true; stop(); };
     process.on("SIGINT", interrupt);
@@ -78,6 +65,7 @@ function start(argv, { cwd, seconds, log }) {
         done({ exit, ended, seconds: Math.round((Date.now() - t0) / 100) / 10 });
       } catch (e) { reject(e); }
       finally {
+        running = false;
         process.off("SIGINT", interrupt);
         process.off("SIGTERM", interrupt);
       }
@@ -93,7 +81,7 @@ async function attempt(run, n, request, root, stage) {
   fs.mkdirSync(out, { recursive: true });
   const before = hashBuild(root, request.files).sha256;
   const argv = run.command.map((a) => a.replaceAll("{build}", root).replaceAll("{out}", out));
-  const ran = await start(argv, { cwd: __dirname, seconds: request.budget_s, log: path.join(out, "command.log") });
+  const ran = await start(argv, { cwd: __dirname, seconds: request.budget_s, log: path.join(out, "command.log"), files: request.files });
   const after = hashBuild(root, request.files).sha256;
   const piece = { run: run.id, attempt: n, ...ran, build: null, answers: [], evidence };
   const { file, read } = readers[run.reads];
@@ -140,6 +128,8 @@ async function main(argv) {
   const stage = stageDirFor(outDir);
   fs.rmSync(stage, { recursive: true, force: true });
   fs.mkdirSync(stage, { recursive: true });
+  const leave = () => { if (!running) { fs.rmSync(stage, { recursive: true, force: true }); process.exit(130); } };
+  process.on("SIGINT", leave); process.on("SIGTERM", leave);
   try {
     const pieces = [];
     for (const run of request.runs) for (let n = 1; n <= attempts; n += 1) pieces.push(await attempt(run, n, request, root, stage));
@@ -160,5 +150,3 @@ if (require.main === module) {
     process.exit(e instanceof Unusable ? 2 : 1);
   });
 }
-
-module.exports = { hashBuild };

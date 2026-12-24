@@ -28,6 +28,7 @@ const { runStep } = require("./lib/journey/newcomer.cjs");
 const { buildFindings, findWords } = require("./lib/journey/findings.cjs");
 const { renderReport, verdictOf } = require("./lib/journey/report.cjs");
 const { finalizeJourney } = require("./lib/journey/finalize.cjs");
+const { buildSeen } = require("./lib/opening-night/build.cjs");
 const { locateInSource } = require("./lib/journey/source-refs.cjs");
 
 function parseArgs(argv) {
@@ -89,6 +90,7 @@ async function main() {
   fs.mkdirSync(path.join(stage, "private", "screens"), { recursive: true });
 
   const { chromium } = loadPlaywright();
+  const build = buildSeen(path.resolve(dist));
   const fx = fixtureData.buildFixture();
   const planted = fx.planted;
   const t0 = Date.now();
@@ -288,6 +290,7 @@ async function main() {
       keys: ev.desktop.keys, cold: findings.cold.map((c) => ({ id: c.id, severity: c.severity, title: c.title })),
       warm: findings.warm.map((w) => ({ id: w.id, title: w.title })),
       look_only: { blocked: blocked.length, reached_server: ev.lookOnly.reachedServer.length },
+      build, on: `keyboard, ${D.width} by ${D.height}`, // what was served, and how it was walked
       unanswered: [...new Set(ev.unmocked)].sort(), // calls the seed data does not know: it is older than the app
     };
     fs.writeFileSync(path.join(stage, "summary.json"), JSON.stringify(summary, null, 2) + "\n");

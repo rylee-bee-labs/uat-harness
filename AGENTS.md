@@ -24,7 +24,7 @@ change works, run the smoke test and read `report.md` (recipe: `docs/agent-refer
   run only against a fixture the harness started, look-only.
 - `@playwright/test` and `axe-core` stay in `dependencies` (consumers install this repo as a package).
 - The click and navigation rules in the driver's comments: read them before editing (`docs/agent-reference.md`, "Load-bearing rules").
-- `tests/unit/library-seam.test.cjs` pins the six exports other repos' UAT commands borrow: changing one reaches them.
+- `tests/unit/library-seam.test.cjs` pins the seven exports other repos' UAT commands borrow: changing one reaches them.
 - Run output (`uat-out/`, `runs/`) is never committed. Tracked files carry no secrets, hostnames, real ports, LAN IPs
   or absolute machine paths; examples use `http://127.0.0.1:PORT/`.
 
