@@ -273,7 +273,7 @@ async function main() {
     const screens = { "Home (first screen)": ev.desktop.home.measure.firstScreenText };
     if (ev.desktop.inbox) screens.Inbox = ev.desktop.inbox.measure.bodyText;
     const words = findWords(screens, jargon);
-    const findings = buildFindings({ ...ev, words }, { jargon, hints: journey.source_hints });
+    const findings = buildFindings({ ...ev, words }, { hints: journey.source_hints });
     // phone inbox: is the answer on the first screen?
     if (ev.phone.inbox && !ev.phone.inbox.questionVisible) {
       findings.cold.push({

@@ -142,10 +142,6 @@ const fmtBlocks = (ds) => ds.map((b) => b.kind === "websocket"
   ? `WebSocket message (${b.bytes} bytes) to ${b.path}`
   : `${b.method} ${b.path}${b.reason && !/read-only/.test(b.reason) ? ` [${b.reason}]` : ""}`).join(", ");
 
-function slug(s) {
-  return String(s).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "el";
-}
-
 function recordBlock(b) {
   blocked.push(b);
   if (b.kind === "websocket") {
@@ -235,7 +231,6 @@ async function inventory(page, sel) {
         text: (el.textContent || el.getAttribute("aria-label") || el.getAttribute("href") || "").trim().slice(0, 60),
         href: el.getAttribute("href") || null,
         visible,
-        x: r.x, y: r.y, width: r.width, height: r.height,
       };
     });
   }, sel);
