@@ -2,6 +2,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { buildFindings, findWords, tabsBeforeMain, numberBefore } = require("../../lib/journey/findings.cjs");
+const { scanText } = require("../../lib/journey/finalize.cjs");
 
 const measure = (over = {}) => ({
   bodyText: "", firstScreenText: "", firstScreenWordCount: 10, viewport: { w: 1280, h: 800 }, overflowX: false,
@@ -192,4 +193,13 @@ test("Home measurements do not count twice when neither device reached Inbox", (
   const small = buildFindings(ev).cold.find(c => c.id === "small-targets");
   assert.match(small.title, /^2 controls/);
   assert.doesNotMatch(small.what, /Inbox/);
+});
+
+test("an error that names an address or an image is counted, but its text cannot withhold the report", () => {
+  const ev = clean();
+  ev.console = { errors: ["could not reach http://127.0.0.1:8123/x.js", "plain trouble"], pageErrors: ["no /img/logo.png"] };
+  const found = buildFindings(ev, {}).cold.find((c) => c.id === "console-errors");
+  assert.match(found.title, /^3 errors/);
+  assert.match(found.what, /private evidence\) \| plain trouble \| \(an error/);
+  assert.deepEqual(scanText(found.what), []);
 });
