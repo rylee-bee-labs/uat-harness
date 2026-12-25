@@ -159,3 +159,12 @@ test("J01: measure actual reduced motion and distinguish unavailable animation i
   expect(missing.reducedMotion).toBe(false);
   expect(missing.runningInfiniteAnimations).toBeNull();
 });
+
+test("J01: a control just under 44 px is not shown as 44, and a plain section inside a named one keeps its name", async ({ page }) => {
+  const { measure, focusDescriptor } = require("../lib/journey/probes.cjs");
+  await page.setContent(`<section aria-label="Waiting on you"><section><header>
+    <button style="box-sizing:border-box;width:80px;height:43.6px">Open</button></header></section></section>`);
+  expect((await measure(page)).smallTargets).toEqual([{ name: "Open", w: 80, h: 43 }]);
+  await page.keyboard.press("Tab");
+  expect((await focusDescriptor(page)).region).toBe("Waiting on you");
+});

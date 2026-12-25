@@ -62,10 +62,19 @@ test("small targets, sideways scroll and motion under reduce are cold spots", ()
   assert.ok(ids.includes("small-targets") && ids.includes("sideways-scroll") && ids.includes("motion-under-reduce"));
 });
 
-test("a phone first screen that hides the cue is a cold spot", () => {
+test("the smallest target named is the smallest of all, on any screen", () => {
   const ev = clean();
-  ev.phone.home.cue = { y: 900, h: 44, w: 300 };
-  assert.ok(buildFindings(ev, {}).cold.some((c) => c.id === "phone-first-screen"));
+  ev.phone.home.measure.smallTargets = [{ name: "wide", w: 300, h: 40 }, { name: "narrow", w: 24, h: 60 }];
+  ev.desktop.inbox.measure.smallTargets = [{ name: "tiny", w: 20, h: 20 }];
+  assert.match(buildFindings(ev).cold.find((c) => c.id === "small-targets").what, /Smallest: "tiny" at 20 by 20 px/);
+});
+
+test("a phone first screen that hides the cue, or cuts it off, is a cold spot", () => {
+  const ev = clean();
+  for (const y of [900, 820]) {
+    ev.phone.home.cue = { y, h: 44, w: 300 };
+    assert.ok(buildFindings(ev, {}).cold.some((c) => c.id === "phone-first-screen"), `${y}`);
+  }
 });
 
 test("disagreeing counts are a cold spot; agreeing counts are warm", () => {
@@ -164,6 +173,7 @@ test("an unreached Inbox cannot show a missing asker", () => {
   assert.ok(!f.cold.some(c => c.id === "who-not-shown"));
   assert.doesNotMatch(JSON.stringify(f.cold), /Inbox/);
   assert.match(f.unknowns.join(" "), /Inbox was never reached/);
+  assert.ok(!f.warm.some((w) => w.id === "way-in-is-short"));
 });
 
 test("a missing phone link explains why no tap happened", () => {
