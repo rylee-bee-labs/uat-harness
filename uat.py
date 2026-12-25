@@ -83,6 +83,12 @@ REDACTED = b"[REDACTED]"
 BEARER_RE = re.compile(rb"(?i)bearer\s+[a-z0-9._~+/=-]{8,}")
 
 
+def scrub(data: bytes, secret: str) -> bytes:
+    if secret:
+        data = data.replace(secret.encode("utf-8", "surrogateescape"), REDACTED)
+    return BEARER_RE.sub(b"Bearer " + REDACTED, data)
+
+
 def redact_artifacts(out_dir: Path, secret: str) -> int:
     """Scrub a bearer credential out of every artifact under out_dir.
 
@@ -104,12 +110,6 @@ def redact_artifacts(out_dir: Path, secret: str) -> int:
     """
     if not secret:
         return 0
-    secret_b = secret.encode("utf-8", "surrogateescape")
-
-    def scrub(data: bytes) -> bytes:
-        data = data.replace(secret_b, REDACTED)
-        return BEARER_RE.sub(b"Bearer " + REDACTED, data)
-
     touched = 0
     for path in sorted(out_dir.rglob("*")):
         if not path.is_file():
@@ -124,7 +124,7 @@ def redact_artifacts(out_dir: Path, secret: str) -> int:
             try:
                 with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as zout:
                     for info, data in entries:
-                        new = scrub(data)
+                        new = scrub(data, secret)
                         changed = changed or (new != data)
                         zout.writestr(info, new)
             except OSError as e:
@@ -136,7 +136,7 @@ def redact_artifacts(out_dir: Path, secret: str) -> int:
                 data = path.read_bytes()
             except OSError as e:
                 raise RuntimeError(f"cannot read {path.name}: {e}") from e
-            new = scrub(data)
+            new = scrub(data, secret)
             if new != data:
                 try:
                     path.write_bytes(new)
@@ -146,20 +146,40 @@ def redact_artifacts(out_dir: Path, secret: str) -> int:
     return touched
 
 
-def withhold_staging(out_dir: Path) -> int:
+def withhold_staging(out_dir: Path) -> int | None:
     """Delete the driver's hidden staging directory (E03, fail closed).
 
     The driver writes artifacts to `<out_dir>/.staging/` and only promotes them
     after redaction. A timed-out or crashed driver can leave unredacted files
     there; removing the whole directory guarantees an incomplete run contributes
-    nothing publishable. Returns the number of files removed.
+    nothing publishable. Returns the number of files removed, or None when some
+    may still be there.
     """
     stage = out_dir / ".staging"
-    if not stage.exists():
+    def count():
+        def unreadable(error):
+            raise error
+
+        return sum(len(files) for _, _, files in os.walk(stage, onerror=unreadable))
+
+    try:
+        stage.lstat()
+    except FileNotFoundError:
         return 0
-    removed = sum(1 for p in stage.rglob("*") if p.is_file())
-    shutil.rmtree(stage, ignore_errors=True)
-    return removed
+    except OSError as error:
+        print(f"uat: cannot inspect staging ({error}), remaining files UNKNOWN", file=sys.stderr)
+        return None
+    try:
+        removed = count()
+        shutil.rmtree(stage)
+        return removed
+    except OSError as error:
+        try:
+            remaining = count()
+        except OSError as recount:
+            remaining = f"UNKNOWN ({recount})"
+        print(f"uat: staging cleanup failed ({error}), {remaining} staged file(s) remain", file=sys.stderr)
+        return None
 
 
 def slug(url: str) -> str:
@@ -179,7 +199,11 @@ def run_one(url: str, out_dir: Path) -> int:
     timeout_s = int(os.environ.get("UAT_TIMEOUT", "420") or "420")
     try:
         proc = subprocess.run([node, str(DRIVER), url, str(out_dir)], capture_output=True, text=True, timeout=timeout_s)
-    except subprocess.TimeoutExpired:
+    except subprocess.TimeoutExpired as error:
+        parts = [v if isinstance(v, bytes) else v.encode("utf-8", "surrogateescape") for v in (error.stdout, error.stderr) if v]
+        tail = scrub(b"\n".join(parts), os.environ.get("UAT_TOKEN", "")).decode("utf-8", "replace").rstrip()[-2000:]
+        if tail:
+            print(tail, file=sys.stderr)
         # E03 fail closed: a killed driver may have left unredacted files in
         # .staging. Withhold the whole staging tree so an incomplete run
         # contributes nothing publishable, then scrub promoted files too.
@@ -204,6 +228,8 @@ def run_one(url: str, out_dir: Path) -> int:
     # leftover staging from a crashed run and scrubs again as defence in depth.
     # If redaction fails we cannot prove the directory is token-free: fail the run.
     withheld = withhold_staging(out_dir)
+    if withheld is None:
+        return 1
     if withheld:
         print(f"uat: {url}: driver left {withheld} unfinished staged file(s); withheld them and failing the run.", file=sys.stderr)
         return 1
@@ -251,17 +277,26 @@ def run_one(url: str, out_dir: Path) -> int:
     print(f"  real mouse clicks tried: {counts.get('mouseClicksTried', 0)} | real touch taps tried: {counts.get('touchTapsTried', 0)} "
           f"| forms filled: {counts.get('formsFilled', 0)} | undersized (<44px) targets: {counts.get('undersizedTargets', 0)}")
     if coverage.get("partial"):
-        print(f"  PARTIAL COVERAGE: {coverage.get('found', 0)} visible interactive elements found, only the first "
-              f"{coverage.get('exercised', 0)} exercised per pass (raise UAT_MAX_ELEMENTS)")
+        for name in ("mouse", "touch"):
+            item = coverage.get(name)
+            detail = f"{item['exercised']} of {item['found']} exercised" if item else "UNKNOWN"
+            more = " (raise UAT_MAX_ELEMENTS)" if item and item["found"] > item["limit"] else ""
+            print(f"  PARTIAL COVERAGE: {name}: {detail}{more}")
     driver_redacted = redaction.get("changed", 0)
     if driver_redacted or scrubbed:
         print(f"  secrets: bearer token redacted in-driver from {driver_redacted} artifact(s) before publish; "
               f"wrapper re-scan changed {scrubbed}")
-    print(f"  report: {out_dir / 'report.md'} , {out_dir / 'findings.json'}")
-    print(f"  screenshots: {out_dir / 'desktop.png'} , {out_dir / 'mobile.png'}")
-    print(f"  traces (open with `npx playwright show-trace <file>`): {out_dir / 'trace-desktop.zip'} , {out_dir / 'trace-mobile.zip'}")
-    if report.get("videos", {}).get("desktop") or report.get("videos", {}).get("mobile"):
-        print(f"  videos: {report.get('videos')}")
+    for label, names in (
+        ("report", ("report.md", "findings.json")),
+        ("screenshots", ("desktop.png", "mobile.png")),
+        ("traces (open with `npx playwright show-trace <file>`)", ("trace-desktop.zip", "trace-mobile.zip")),
+    ):
+        files = [str(out_dir / n) for n in names if (out_dir / n).is_file()]
+        if files:
+            print(f"  {label}: {' , '.join(files)}")
+    videos = {k: v for k, v in (report.get("videos") or {}).items() if v and Path(v).is_file()}
+    if videos:
+        print(f"  videos: {videos}")
     if not findings:
         print("  no findings -- but see the trace/video before calling this page done; the check is not exhaustive.")
     for f in problems:

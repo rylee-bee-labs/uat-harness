@@ -199,7 +199,7 @@ function emit(report, exitCode) {
     // redaction record. If finalization failed, nothing was promoted.
     try {
       const p = path.join(OUT_DIR, "findings.json");
-      if (fs.existsSync(p)) fs.writeFileSync(p, JSON.stringify(report, null, 2));
+      if (report.redaction.ok && fs.existsSync(p)) fs.writeFileSync(p, JSON.stringify(report, null, 2));
     } catch (_) { /* reporting best effort; never mask the run result */ }
     console.log(JSON.stringify(report));
   }
@@ -207,9 +207,15 @@ function emit(report, exitCode) {
 }
 
 // Map a video's staging path to the name it will have after promotion.
-function reportVideoPath(pass, rawPath) {
-  if (!rawPath) return null;
-  return path.join(OUT_DIR, `video-${pass}`, path.basename(rawPath));
+async function reportVideoPath(pass, page, add) {
+  try {
+    const rawPath = await page.video()?.path();
+    if (!rawPath) throw new Error("no recording path");
+    return path.join(OUT_DIR, `video-${pass}`, path.basename(rawPath));
+  } catch (e) {
+    add("note", pass, `Video unavailable: ${firstLine(e)}`);
+    return null;
+  }
 }
 
 async function inventory(page, sel) {
@@ -236,6 +242,70 @@ async function domSignature(page) {
   return page.evaluate(() => ({ url: location.href, bodyLen: document.body ? document.body.innerHTML.length : 0 }));
 }
 
+// A page that answered 404 the first time is still the page under test: only a new error stops a pass.
+let firstStatus = null;
+async function reload(page, url, where, add) {
+  try {
+    const response = await page.goto(url, { waitUntil: "domcontentloaded", timeout: 8000 });
+    if (response && !response.ok() && response.status() !== firstStatus) throw new Error(`HTTP ${response.status()}`);
+    return true;
+  } catch (e) {
+    add("problem", where, `Reload failed: ${firstLine(e)}`);
+    return false;
+  }
+}
+
+async function readAfter(page, label, add) {
+  try {
+    return await domSignature(page);
+  } catch (e) {
+    add("note", label, `Could not read the page: ${firstLine(e)}`);
+    return null;
+  }
+}
+
+async function capture(file, save, add) {
+  try {
+    await save(file);
+    if (!fs.statSync(file, { throwIfNoEntry: false })?.isFile()) throw new Error("file missing");
+    return path.basename(file);
+  } catch (e) {
+    add("note", path.basename(file), `Capture failed: ${firstLine(e)}`);
+    return null;
+  }
+}
+
+async function targetBox(locator, label, add) {
+  try {
+    await locator.scrollIntoViewIfNeeded({ timeout: 5000 }).catch(e => {
+      add("note", label, `Could not scroll to the control: ${firstLine(e)}`);
+    });
+    const box = await locator.boundingBox({ timeout: 5000 });
+    if (box && box.width && box.height) return box;
+    add("note", label, "Skipped: zero size or detached.");
+  } catch (e) {
+    add("note", label, `Skipped: could not locate the control: ${firstLine(e)}`);
+  }
+  return null;
+}
+
+function elementLabel(el) {
+  return `${el.tag}${el.type ? `[${el.type}]` : ""} "${el.text || el.href || "(no accessible label)"}"`;
+}
+
+function trackPass(name, elements, add) {
+  const found = elements.length;
+  const limit = Math.min(found, MAX_ELEMENTS);
+  if (found > limit) add("note", "coverage", `PARTIAL coverage: ${found} visible interactive elements found, only the first ${limit} tried in the ${name} pass (raise UAT_MAX_ELEMENTS to widen).`);
+  return {
+    found, exercised: 0, limit,
+    skipRest(start, reason) {
+      if (start < limit) add("note", `interactive elements (${name})`, `Stopped at ${start} of ${limit}, the rest were not tried: ${reason}.`);
+    },
+    get partial() { return this.exercised < found; },
+  };
+}
+
 function writeMarkdownReport(outDir, report) {
   const ro = report.readOnly || { on: false, blockedWrites: 0 };
   const wsBlocked = (report.networkPolicy && report.networkPolicy.blockedWebSocketMessages) || 0;
@@ -243,9 +313,10 @@ function writeMarkdownReport(outDir, report) {
   const problems = report.findings.filter((f) => f.level === "problem");
   const notes = report.findings.filter((f) => f.level === "note");
   const line = (f) => `- **${f.where}** — ${f.what}${f.contract ? `  _(${f.contract})_` : ""}`;
-  const partial = cov.partial
-    ? `**PARTIAL** — ${cov.found} visible interactive elements found, only the first ${cov.exercised} exercised per pass (raise UAT_MAX_ELEMENTS)`
-    : `full — ${cov.exercised} of ${cov.found} visible interactive elements exercised per pass`;
+  const partial = (cov.partial ? "**PARTIAL** " : "full ") + ["mouse", "touch"].map(name => {
+    const pass = cov[name];
+    return pass ? `${name}: ${pass.exercised} of ${pass.found} exercised` : `${name}: UNKNOWN`;
+  }).join(", ");
   const L = [];
   L.push(`# UAT report: ${report.url}`, "");
   L.push("| | |", "| --- | --- |");
@@ -257,7 +328,7 @@ function writeMarkdownReport(outDir, report) {
   L.push(`| Findings | ${problems.length} PROBLEM, ${notes.length} note |`);
   L.push(`| Real interactions | ${report.counts.mouseClicksTried} mouse clicks, ${report.counts.touchTapsTried} touch taps, ${report.counts.formsFilled} form(s) filled, ${report.counts.undersizedTargets} undersized (<44px) target(s) |`);
   L.push(`| Coverage | ${partial} |`);
-  L.push("| Artifacts | desktop.png, mobile.png, trace-desktop.zip, trace-mobile.zip (open: `npx playwright show-trace <file>`), videos under video-desktop/ + video-mobile/, axe-desktop.json, axe-mobile.json |");
+  L.push(`| Artifacts | ${report.artifacts.join(", ") || "none"} |`);
   L.push("");
   L.push(`## PROBLEM findings (${problems.length})`, "");
   if (problems.length) problems.forEach((f) => L.push(line(f)));
@@ -275,6 +346,7 @@ function writeMarkdownReport(outDir, report) {
   fs.writeFileSync(path.join(outDir, "report.md"), L.join("\n"));
 }
 
+let browser;
 async function main() {
   const [, , url, outDir] = process.argv;
   if (!url || !outDir) {
@@ -305,9 +377,11 @@ async function main() {
   const findings = [];
   const add = (level, where, what, contract) => findings.push({ level, where, what, contract: contract || null });
   const counts = { mouseClicksTried: 0, touchTapsTried: 0, formsFilled: 0, undersizedTargets: 0 };
-  const coverage = { found: 0, exercised: 0, partial: false };
+  const screenshots = {};
+  const traces = {};
+  const artifacts = [];
+  let touch = null;
 
-  let browser;
   try {
     browser = await chromium.launch();
   } catch (e) {
@@ -336,11 +410,12 @@ async function main() {
     resp = await page.goto(url, { waitUntil: "load", timeout: 20000 });
   } catch (e) {
     add("problem", "load", `Could not load ${url} at all: ${e.message.slice(0, 300)}`);
-    await desktopCtx.tracing.stop({ path: path.join(STAGE_DIR, "trace-desktop.zip") }).catch(() => {});
+    traces.desktop = await capture(path.join(STAGE_DIR, "trace-desktop.zip"), file => desktopCtx.tracing.stop({ path: file }), add);
     await desktopCtx.close();
     await browser.close();
     return emit({ url, ok: false, reason: "page did not load", findings, counts }, 1);
   }
+  if (resp) firstStatus = resp.status();
   if (resp && !resp.ok()) add("problem", "load", `${url} answered HTTP ${resp.status()}`);
   await page.waitForTimeout(1000);
 
@@ -350,8 +425,8 @@ async function main() {
   );
   for (const src of brokenImgs) add("problem", "images", `Image failed to load: ${src}`);
 
-  await page.screenshot({ path: path.join(STAGE_DIR, "desktop.png"), fullPage: true }).catch(() => {});
-  process.stderr.write(`uat: loaded, screenshot taken\n`);
+  screenshots.desktop = await capture(path.join(STAGE_DIR, "desktop.png"), file => page.screenshot({ path: file, fullPage: true }), add);
+  if (screenshots.desktop) process.stderr.write(`uat: loaded, screenshot taken\n`);
 
   // ---- Real mouse pass over buttons/links ----
   // IMPORTANT, two lessons learned the hard way while building this:
@@ -370,30 +445,20 @@ async function main() {
   //     the same element order) and give every action a short explicit timeout so a genuine
   //     miss fails fast instead of stalling the whole run.
   where = "interactive elements (mouse)";
-  const firstPassCount = (await inventory(page, CLICK_SEL)).filter((e) => e.visible).length;
-  const N = Math.min(firstPassCount, MAX_ELEMENTS);
-  coverage.found = Math.max(coverage.found, firstPassCount);
-  coverage.exercised = Math.max(coverage.exercised, N);
-  if (firstPassCount > N) {
-    coverage.partial = true;
-    add("note", "coverage", `PARTIAL coverage: ${firstPassCount} visible interactive elements found, only the first ${N} exercised in this pass (raise UAT_MAX_ELEMENTS to widen).`);
-  }
+  const mouse = trackPass("mouse", (await inventory(page, CLICK_SEL)).filter(e => e.visible), add);
+  const N = mouse.limit;
   process.stderr.write(`uat: mouse pass, ${N} elements\n`);
   for (let mi = 0; mi < N; mi++) {
     // Re-inventoried fresh every iteration -- see fix #2 above; do not "optimise" this away.
     const fresh = (await inventory(page, CLICK_SEL)).filter((e) => e.visible);
     const el = fresh[mi];
-    if (!el) { add("note", "interactive elements (mouse)", `The element list changed after a navigation -- stopped this pass at ${mi}/${N}.`); break; }
-    const label = `${el.tag}${el.type ? `[${el.type}]` : ""} "${el.text || el.href || "(no accessible label)"}"`;
+    if (!el) { mouse.skipRest(mi, "the element list changed after a navigation"); break; }
+    const label = elementLabel(el);
     process.stderr.write(`uat: mouse ${mi + 1}/${N} ${label}\n`);
     const locator = page.locator(`[data-uat-id="${el.id}"]`);
     // Fix #1: scroll first, then a FRESH box for THIS element's own click.
-    await locator.scrollIntoViewIfNeeded({ timeout: 5000 }).catch(() => {});
-    const box = await locator.boundingBox({ timeout: 5000 }).catch(() => null);
-    if (!box || box.width === 0 || box.height === 0) {
-      add("note", label, "Could not get on-screen coordinates for this element (0-size or detached) -- skipped.");
-      continue;
-    }
+    const box = await targetBox(locator, label, add);
+    if (!box) continue;
     if (box.width < 44 || box.height < 44) {
       counts.undersizedTargets++;
       add("problem", label, `Hit area is ${Math.round(box.width)}x${Math.round(box.height)}px — under the 44x44px minimum.`, contractFor("target-size"));
@@ -406,38 +471,43 @@ async function main() {
       await page.mouse.down();
       await page.waitForTimeout(60);
       await page.mouse.up();
+      mouse.exercised++;
       await page.waitForTimeout(SETTLE_MS);
     } catch (e) {
       add("problem", label, `A real mouse click at its own rendered coordinates (${Math.round(cx)},${Math.round(cy)}) threw: ${e.message.split("\n")[0]}`);
       continue;
     }
-    const after = await domSignature(page).catch(() => before);
-    const changed = before.url !== after.url || before.bodyLen !== after.bodyLen;
+    const after = await readAfter(page, label, add);
     const ds = consumeBlocked();
     if (ds.length) {
       // Read-only blocked something this click caused: say so, and do NOT call it a dead button.
       add("note", label, `clicked — request blocked by read-only mode, would have sent: ${fmtBlocks(ds)} (not a dead button: the write never left the browser).`);
-    } else if (!changed) {
+    } else if (after && before.url === after.url && before.bodyLen === after.bodyLen) {
       // A plain <a href="#..."> anchor or an already-expanded control legitimately does nothing visible.
       if (!(el.tag === "a" && (el.href === "#" || el.href === null)))
         add("note", label, "Clicking it with a real mouse caused no visible change (no navigation, no DOM change). Might be dead, or its effect isn't reflected in the DOM.");
     }
-    if (after.url !== url && after.url !== before.url) {
+    if (!after || (after.url !== url && after.url !== before.url)) {
       // NOT page.goBack(): a bfcache-restored back navigation often never fires a fresh
       // 'load' event, so waitUntil:"load" here hung ~30s per link during testing. A plain
       // re-goto of the original url with "domcontentloaded" is fast and reliable instead.
       // Fix #2 -- see the header comment above; removing this reintroduces the hang.
-      await page.goto(url, { waitUntil: "domcontentloaded", timeout: 8000 }).catch(() => {});
+      if (!await reload(page, url, where, add)) {
+        mouse.skipRest(mi + 1, "the page did not load again");
+        break;
+      }
       await page.waitForTimeout(300);
     }
   }
 
   // ---- Forms: real typing, real selects, real submit ----
   where = "forms";
-  await page.goto(url, { waitUntil: "domcontentloaded", timeout: 8000 }).catch(() => {});
-  await page.waitForTimeout(500);
-  const forms = await page.evaluate(() => Array.from(document.forms).map((f, i) => { f.setAttribute("data-uat-form", String(i)); return i; }));
-  process.stderr.write(`uat: forms pass, ${forms.length} forms\n`);
+  let forms = [];
+  if (await reload(page, url, where, add)) {
+    await page.waitForTimeout(500);
+    forms = await page.evaluate(() => Array.from(document.forms).map((f, i) => { f.setAttribute("data-uat-form", String(i)); return i; }));
+    process.stderr.write(`uat: forms pass, ${forms.length} forms\n`);
+  }
   for (const fi of forms) {
     const form = page.locator(`[data-uat-form="${fi}"]`);
     const formWhere = `form #${fi}`;
@@ -493,16 +563,19 @@ async function main() {
       await page.waitForTimeout(60);
       await page.mouse.up();
       await page.waitForTimeout(SETTLE_MS + 400);
-      const after = await domSignature(page).catch(() => before);
+      const after = await readAfter(page, formWhere, add);
       const ds = consumeBlocked();
       if (ds.length) {
         // The form really was submitted with a real click; read-only stopped the request. This is
         // a successful interaction, not a broken submit button.
         add("note", formWhere, `submitted, request blocked by read-only mode — would have sent: ${fmtBlocks(ds)} (a real click hit the submit control; the request never left the browser).`);
-      } else if (before.url === after.url && before.bodyLen === after.bodyLen) {
+      } else if (after && before.url === after.url && before.bodyLen === after.bodyLen) {
         add("note", formWhere, "Submitting it with a real click caused no visible change (no navigation, no DOM change, no error message shown).");
       }
-      if (after.url !== url) { await page.goto(url, { waitUntil: "domcontentloaded", timeout: 8000 }).catch(() => {}); await page.waitForTimeout(300); }
+      if (!after || after.url !== url) {
+        if (!await reload(page, url, formWhere, add)) break;
+        await page.waitForTimeout(300);
+      }
     } else if (fields.length > 0) {
       add("note", formWhere, "Has fields but no submit button/input was found to click.");
     }
@@ -511,13 +584,13 @@ async function main() {
   // ---- axe-core scan (desktop) ----
   where = "accessibility (desktop)";
   process.stderr.write(`uat: axe desktop scan\n`);
-  if (AXE_PATH) {
+  if (AXE_PATH && await reload(page, url, "accessibility (desktop)", add)) {
     try {
-      await page.goto(url, { waitUntil: "domcontentloaded", timeout: 8000 }).catch(() => {});
       await page.waitForTimeout(400);
       await page.addScriptTag({ path: AXE_PATH });
       const results = await page.evaluate(async () => await window.axe.run());
       fs.writeFileSync(path.join(STAGE_DIR, "axe-desktop.json"), JSON.stringify(results, null, 2));
+      artifacts.push("axe-desktop.json");
       for (const v of results.violations) {
         add(v.impact === "critical" || v.impact === "serious" ? "problem" : "note",
           `accessibility: ${v.id}`,
@@ -527,12 +600,12 @@ async function main() {
     } catch (e) {
       add("note", where, `axe-core scan failed to run: ${e.message.split("\n")[0]}`);
     }
-  } else {
+  } else if (!AXE_PATH) {
     add("note", where, "axe-core (axe.min.js) not resolvable -- accessibility scan skipped. Set UAT_NODE_MODULES or run `npm install`.");
   }
 
-  await desktopCtx.tracing.stop({ path: path.join(STAGE_DIR, "trace-desktop.zip") }).catch(() => {});
-  const desktopVideoPath = reportVideoPath("desktop", await page.video()?.path().catch(() => null));
+  traces.desktop = await capture(path.join(STAGE_DIR, "trace-desktop.zip"), file => desktopCtx.tracing.stop({ path: file }), add);
+  const desktopVideoPath = await reportVideoPath("desktop", page, add);
   await desktopCtx.close();
   process.stderr.write(`uat: desktop pass done, starting mobile\n`);
 
@@ -547,17 +620,12 @@ async function main() {
   await mobilePolicy.attachPage(mpage);
   mpage.on("console", (m) => { if (m.type() === "error") add("problem", where, `Console error (mobile): ${m.text().slice(0, 300)}`); });
   try {
-    await mpage.goto(url, { waitUntil: "load", timeout: 20000 });
+    const first = await mpage.goto(url, { waitUntil: "load", timeout: 20000 });
+    if (first && !first.ok() && first.status() !== firstStatus) throw new Error(`HTTP ${first.status()}`);
     await mpage.waitForTimeout(800);
-    await mpage.screenshot({ path: path.join(STAGE_DIR, "mobile.png"), fullPage: true }).catch(() => {});
-    const firstMobileCount = (await inventory(mpage, CLICK_SEL)).filter((e) => e.visible).length;
-    const NM = Math.min(firstMobileCount, MAX_ELEMENTS);
-    coverage.found = Math.max(coverage.found, firstMobileCount);
-    coverage.exercised = Math.max(coverage.exercised, NM);
-    if (firstMobileCount > NM) {
-      coverage.partial = true;
-      add("note", "coverage", `PARTIAL coverage: ${firstMobileCount} visible interactive elements found, only the first ${NM} exercised in this pass (raise UAT_MAX_ELEMENTS to widen).`);
-    }
+    screenshots.mobile = await capture(path.join(STAGE_DIR, "mobile.png"), file => mpage.screenshot({ path: file, fullPage: true }), add);
+    touch = trackPass("touch", (await inventory(mpage, CLICK_SEL)).filter(e => e.visible), add);
+    const NM = touch.limit;
     process.stderr.write(`uat: touch pass, ${NM} elements\n`);
     for (let ti = 0; ti < NM; ti++) {
       // Re-inventoried fresh every iteration for the same reason as the desktop pass above:
@@ -565,53 +633,53 @@ async function main() {
       // navigation would otherwise dangle for a full default actionability timeout.
       const freshM = (await inventory(mpage, CLICK_SEL)).filter((e) => e.visible);
       const el = freshM[ti];
-      if (!el) { add("note", "interactive elements (touch)", `The element list changed after a navigation -- stopped this pass at ${ti}/${NM}.`); break; }
-      const label = `${el.tag}${el.type ? `[${el.type}]` : ""} "${el.text || el.href || "(no accessible label)"}" (touch)`;
+      if (!el) { touch.skipRest(ti, "the element list changed after a navigation"); break; }
+      const label = elementLabel(el) + " (touch)";
       process.stderr.write(`uat: touch ${ti + 1}/${NM} ${label}\n`);
       const mLocator = mpage.locator(`[data-uat-id="${el.id}"]`);
       // Fix #1 again (mobile): scroll then fresh box, or below-the-fold taps miss and look dead.
-      await mLocator.scrollIntoViewIfNeeded({ timeout: 5000 }).catch(() => {});
-      const box = await mLocator.boundingBox({ timeout: 5000 }).catch(() => null);
-      if (!box || box.width === 0 || box.height === 0) {
-        add("note", label, "Could not get on-screen coordinates for this element (0-size or detached) -- skipped.");
-        continue;
-      }
+      const box = await targetBox(mLocator, label, add);
+      if (!box) continue;
       if (box.width < 44 || box.height < 44) {
         counts.undersizedTargets++;
         add("problem", label, `Hit area is ${Math.round(box.width)}x${Math.round(box.height)}px — under the 44x44px minimum a real fingertip needs.`, contractFor("target-size"));
       }
       const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
-      counts.touchTapsTried++;
       const before = await domSignature(mpage);
+      counts.touchTapsTried++;
       try {
         await mpage.touchscreen.tap(cx, cy);
+        touch.exercised++;
         await mpage.waitForTimeout(SETTLE_MS);
       } catch (e) {
         add("problem", label, `A real touch tap at its own rendered coordinates threw: ${e.message.split("\n")[0]}`);
         continue;
       }
-      const after = await domSignature(mpage).catch(() => before);
+      const after = await readAfter(mpage, label, add);
       const ds = consumeBlocked();
       if (ds.length) {
         add("note", label, `tapped — request blocked by read-only mode, would have sent: ${fmtBlocks(ds)} (not a dead control: the write never left the browser).`);
-      } else if (before.url === after.url && before.bodyLen === after.bodyLen) {
+      } else if (after && before.url === after.url && before.bodyLen === after.bodyLen) {
         if (!(el.tag === "a" && (el.href === "#" || el.href === null)))
           add("note", label, "Tapping it with a real touch event caused no visible change.");
       }
-      if (after.url !== url && after.url !== before.url) {
+      if (!after || (after.url !== url && after.url !== before.url)) {
         // Fix #2 again (mobile): re-goto, never goBack(); fresh inventory every iteration.
-        await mpage.goto(url, { waitUntil: "domcontentloaded", timeout: 8000 }).catch(() => {});
+        if (!await reload(mpage, url, where, add)) {
+          touch.skipRest(ti + 1, "the page did not load again");
+          break;
+        }
         await mpage.waitForTimeout(300);
       }
     }
     process.stderr.write(`uat: axe mobile scan\n`);
-    if (AXE_PATH) {
+    if (AXE_PATH && await reload(mpage, url, "accessibility (mobile)", add)) {
       try {
-        await mpage.goto(url, { waitUntil: "domcontentloaded", timeout: 8000 }).catch(() => {});
         await mpage.waitForTimeout(400);
         await mpage.addScriptTag({ path: AXE_PATH });
         const results = await mpage.evaluate(async () => await window.axe.run());
         fs.writeFileSync(path.join(STAGE_DIR, "axe-mobile.json"), JSON.stringify(results, null, 2));
+        artifacts.push("axe-mobile.json");
         for (const v of results.violations) {
           add(v.impact === "critical" || v.impact === "serious" ? "problem" : "note",
             `accessibility (mobile): ${v.id}`,
@@ -625,8 +693,8 @@ async function main() {
   } catch (e) {
     add("problem", "mobile load", `Could not load ${url} on mobile emulation: ${e.message.slice(0, 300)}`);
   }
-  await mobileCtx.tracing.stop({ path: path.join(STAGE_DIR, "trace-mobile.zip") }).catch(() => {});
-  const mobileVideoPath = reportVideoPath("mobile", await mpage.video()?.path().catch(() => null));
+  traces.mobile = await capture(path.join(STAGE_DIR, "trace-mobile.zip"), file => mobileCtx.tracing.stop({ path: file }), add);
+  const mobileVideoPath = await reportVideoPath("mobile", mpage, add);
   await mobileCtx.close();
   await browser.close();
 
@@ -638,6 +706,23 @@ async function main() {
 
   const httpBlocked = blocked.filter((b) => b.kind !== "websocket").length;
   const wsBlockedCount = blocked.filter((b) => b.kind === "websocket").length;
+  const coverage = {
+    mouse, touch,
+    found: mouse.found + (touch?.found || 0),
+    exercised: mouse.exercised + (touch?.exercised || 0),
+    partial: !touch || mouse.partial || touch.partial,
+  };
+  artifacts.push(...Object.values(screenshots).filter(Boolean), ...Object.values(traces).filter(Boolean));
+  const videos = { desktop: desktopVideoPath, mobile: mobileVideoPath };
+  for (const [device, file] of Object.entries(videos)) {
+    if (!file) continue;
+    const relative = path.relative(OUT_DIR, file);
+    if (fs.statSync(path.join(STAGE_DIR, relative), { throwIfNoEntry: false })?.isFile()) artifacts.push(relative);
+    else {
+      videos[device] = null;
+      add("note", device, "Video file missing after recording.");
+    }
+  }
   const report = {
     url, ok: true, at: new Date().toISOString(),
     readOnly: { on: readOnly, blockedWrites: httpBlocked },
@@ -651,9 +736,7 @@ async function main() {
       note: "read-only blocks non-GET HTTP methods, blocks service workers, and drops WebSocket messages; it does not prevent mutations caused by GET side effects",
     },
     findings, counts, coverage,
-    screenshots: { desktop: "desktop.png", mobile: "mobile.png" },
-    traces: { desktop: "trace-desktop.zip", mobile: "trace-mobile.zip" },
-    videos: { desktop: desktopVideoPath, mobile: mobileVideoPath },
+    screenshots, traces, videos, artifacts,
   };
   fs.writeFileSync(path.join(STAGE_DIR, "findings.json"), JSON.stringify(report, null, 2));
   writeMarkdownReport(STAGE_DIR, report);
@@ -663,10 +746,11 @@ async function main() {
 // Pure decision helpers, re-exported so a unit test can require the driver (or
 // lib/policy.cjs directly) without launching a browser. Requiring this module
 // resolves the Playwright dependency but does not run a scan.
-module.exports = { isApprovedOrigin, buildAuthAllowlist, decideRequest, normalizeOrigin, safePath };
+module.exports = { reload, readAfter, capture, trackPass, isApprovedOrigin, buildAuthAllowlist, decideRequest, normalizeOrigin, safePath };
 
 if (require.main === module) {
-  main().catch((e) => {
+  main().catch(async (e) => {
+    if (browser) await browser.close().catch((err) => process.stderr.write(`Browser close failed: ${firstLine(err)}\n`));
     console.error("uat_driver fatal:", e);
     emit({ ok: false, reason: `fatal: ${e.message}`, findings: [], counts: {} }, 1);
   });

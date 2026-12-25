@@ -154,3 +154,32 @@ test("observed writes are a cold spot even when other guard evidence is missing"
   assert.ok(missing.unknowns.some((s) => s.includes("look-only")));
   assert.ok(!missing.cold.some((c) => c.id === "look-only-write"));
 });
+
+test("an unreached Inbox cannot show a missing asker", () => {
+  const ev = clean();
+  ev.oracle.exercised = false;
+  ev.oracle.who_is_waiting.ok = false;
+  ev.desktop.axe = { Inbox: [{ id: "label", impact: "serious", help: "h", nodes: 1, targets: ["x"] }] };
+  const f = buildFindings(ev);
+  assert.ok(!f.cold.some(c => c.id === "who-not-shown"));
+  assert.doesNotMatch(JSON.stringify(f.cold), /Inbox/);
+  assert.match(f.unknowns.join(" "), /Inbox was never reached/);
+});
+
+test("a missing phone link explains why no tap happened", () => {
+  const ev = clean();
+  ev.phone.tapped = false;
+  assert.match(buildFindings(ev).unknowns.join(" "), /no tap was made: the link was not found/);
+});
+
+test("Home measurements do not count twice when neither device reached Inbox", () => {
+  const ev = clean();
+  ev.oracle.exercised = ev.phone.tapped = false;
+  for (const device of [ev.desktop, ev.phone]) {
+    device.home.measure.smallTargets = [{ name: "menu", w: 20, h: 20 }];
+    device.inbox = device.home;
+  }
+  const small = buildFindings(ev).cold.find(c => c.id === "small-targets");
+  assert.match(small.title, /^2 controls/);
+  assert.doesNotMatch(small.what, /Inbox/);
+});

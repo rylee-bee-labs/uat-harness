@@ -255,3 +255,9 @@ for (const interrupt of [false, true]) {
     assert.equal(fs.readFileSync(marker, "utf8"), pulse);
   });
 }
+
+test("changed files during an attempt keep the diagnostic and explain the hold", () => {
+  const [x] = row(record(piece("replay", both, { build: "changed during the attempt" })), "touch");
+  assert.deepEqual([x.verdict, x.diagnostic], ["NOT VERIFIED", "PASS"]);
+  assert.match(x.reason, /build files changed during the attempt/);
+});

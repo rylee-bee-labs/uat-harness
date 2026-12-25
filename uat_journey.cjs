@@ -64,11 +64,12 @@ function nameForms(name) {
 
 async function settle(page, cues, { timeout = 8000, afterMs = 700 } = {}) {
   const lower = cues.map((c) => c.toLowerCase());
-  await page.waitForFunction((needles) => {
+  const matched = await page.waitForFunction((needles) => {
     const t = document.body.innerText.toLowerCase();
     return needles.some((n) => t.includes(n));
   }, lower, { timeout }).catch(() => {});
   await page.waitForTimeout(afterMs);
+  return Boolean(matched);
 }
 
 async function main() {
@@ -181,17 +182,19 @@ async function main() {
       ev.desktop.keys.tabs += s1.tabs;
       refusedPresses.push(...s1.refused.map((r) => ({ name: r.name, why: r.why })));
       await shot(page, "02-home-focus", "Home with keyboard focus on the control the newcomer picked");
+      let reached = false;
       if (s1.found) {
         await page.keyboard.press("Enter"); ev.desktop.keys.enters += 1;
-        await settle(page, journey.steps[1].region_cues);
+        reached = await settle(page, journey.steps[1].region_cues);
         tl(journey.steps[0].id, `Enter. Now on ${new URL(page.url()).pathname}.`);
       }
 
       // Step 2: Tab to the first thing in "Waiting on you"; open it (a disclosure, read-only).
       let s2 = { found: false, tabs: 0, stops: [], refused: [] };
-      const inboxPre = await probes.measure(page);
-      await shot(page, "03-inbox-desktop", "The page the newcomer reached, before opening anything");
-      if (s1.found) {
+      let inbox = null;
+      if (reached) {
+        const inboxPre = await probes.measure(page);
+        await shot(page, "03-inbox-desktop", "Inbox before opening anything");
         s2 = await runStep(page, journey.steps[1], { maxTabs: journey.budget.max_tabs_per_step, log: (t) => tl(journey.steps[1].id, t) });
         ev.desktop.keys.tabs += s2.tabs;
         refusedPresses.push(...s2.refused.map((r) => ({ name: r.name, why: r.why })));
@@ -199,25 +202,26 @@ async function main() {
           await page.keyboard.press("Enter"); ev.desktop.keys.enters += 1;
           await page.waitForTimeout(500);
         }
+        inbox = await probes.measure(page);
+        if (s2.found) await shot(page, "04-inbox-opened", "The first waiting card after Enter");
+        ev.desktop.axe.Inbox = await probes.runAxe(page, { contractMap });
+        ev.desktop.inbox = { measure: inbox, pre: inboxPre };
+        tl("read", inbox.bodyText.includes(planted.question) ? `Found the thing waiting: "${planted.question}"` : "Did not find the thing waiting.");
+      } else {
+        tl("read", "The Inbox was never reached.");
       }
-      const inbox = await probes.measure(page);
-      await shot(page, "04-inbox-opened", "The first waiting card, opened (still nothing answered)");
-      ev.desktop.axe.Inbox = await probes.runAxe(page, { contractMap });
       ev.desktop.steps = [s1, s2];
-      ev.desktop.inbox = { measure: inbox, pre: inboxPre };
-      tl("read", `Read the page. ${inbox.bodyText.includes(planted.question) ? `Found the thing waiting: "${planted.question}"` : "Did not find the thing waiting."}`);
 
-      // The harness (not the newcomer) checks the answer against the planted seed data.
-      const textNow = inbox.bodyText.toLowerCase();
+      const textNow = inbox?.bodyText.toLowerCase() || "";
       const whoExpected = journey.oracle.who_is_waiting.map((x) => expand(x, planted));
       const whoFound = whoExpected.filter((w) => nameForms(w).some((f) => textNow.includes(f.toLowerCase())));
       ev.oracle = {
         // If the newcomer never reached the Inbox, the oracle has no evidence to judge: UNKNOWN.
-        exercised: s1.found,
-        what_needs_me: { expected: expand(journey.oracle.what_needs_me, planted), ok: inbox.bodyText.includes(expand(journey.oracle.what_needs_me, planted)) },
+        exercised: reached,
+        what_needs_me: { expected: expand(journey.oracle.what_needs_me, planted), ok: inbox?.bodyText.includes(expand(journey.oracle.what_needs_me, planted)) },
         who_is_waiting: { expected: whoExpected, found: whoFound, missing: whoExpected.filter((w) => !whoFound.includes(w)), ok: whoFound.length === whoExpected.length },
       };
-      tl("read", ev.oracle.who_is_waiting.ok ? `Found who is waiting (${whoFound.join(", ")}).` : `Could not find who is waiting (${ev.oracle.who_is_waiting.missing.join(", ")}) anywhere on the page.`);
+      if (reached) tl("read", ev.oracle.who_is_waiting.ok ? `Found who is waiting (${whoFound.join(", ")}).` : `Could not find who is waiting (${ev.oracle.who_is_waiting.missing.join(", ")}) anywhere on the page.`);
       await ctx.close();
     }
 
@@ -233,17 +237,22 @@ async function main() {
       await shot(page, "05-home-phone", "Home on a 390 by 844 phone, first screen only");
       ev.phone.home = { measure: home, cue: box ? { y: Math.round(box.y), h: Math.round(box.height), w: Math.round(box.width) } : null };
       tl("phone", box ? `Phone Home: "waiting for you" starts ${Math.round(box.y)} px down a ${home.viewport.h} px screen.` : "Phone Home: no \"waiting for you\" link found.");
+      ev.phone.tapped = false;
       if (box) {
         if (box.y + box.height > home.viewport.h) await link.scrollIntoViewIfNeeded();
         const b2 = await link.boundingBox();
         await page.touchscreen.tap(b2.x + b2.width / 2, b2.y + b2.height / 2);
-        await settle(page, journey.steps[1].region_cues);
+        ev.phone.tapped = true;
+        if (await settle(page, journey.steps[1].region_cues)) {
+          const inbox = await probes.measure(page);
+          await shot(page, "06-inbox-phone", "Inbox on the phone after one tap, first screen only");
+          const visible = inbox.firstScreenText.includes(planted.question);
+          ev.phone.inbox = { measure: inbox, questionVisible: visible };
+          tl("phone", visible ? "Phone Inbox: the thing waiting is on the first screen." : "Phone Inbox: the thing waiting is NOT on the first screen.");
+        } else {
+          tl("phone", "Could not confirm the Inbox after the tap.");
+        }
       }
-      const inbox = await probes.measure(page);
-      await shot(page, "06-inbox-phone", "Inbox on the phone after one tap, first screen only");
-      const visible = inbox.firstScreenText.includes(planted.question);
-      ev.phone.inbox = { measure: inbox, questionVisible: visible };
-      tl("phone", visible ? "Phone Inbox: the thing waiting is on the first screen." : "Phone Inbox: the thing waiting is NOT on the first screen.");
       await ctx.close();
     }
 
@@ -260,7 +269,8 @@ async function main() {
     if (srcDir) { try { sha = execFileSync("git", ["-C", srcDir, "rev-parse", "--short", "HEAD"], { encoding: "utf8" }).trim(); } catch (_) { /* not a repo */ } }
     ev.build = { label: args["build-label"] || (sha ? `the product's source at revision ${sha}` : "revision not recorded") };
 
-    const screens = { "Home (first screen)": ev.desktop.home.measure.firstScreenText, Inbox: ev.desktop.inbox.measure.bodyText };
+    const screens = { "Home (first screen)": ev.desktop.home.measure.firstScreenText };
+    if (ev.desktop.inbox) screens.Inbox = ev.desktop.inbox.measure.bodyText;
     const words = findWords(screens, jargon);
     const findings = buildFindings({ ...ev, words }, { jargon, hints: journey.source_hints });
     // phone inbox: is the answer on the first screen?

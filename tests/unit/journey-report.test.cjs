@@ -61,6 +61,12 @@ test("a case nobody could exercise is UNKNOWN, not PASS or FAIL", () => {
   assert.equal(verdictOf(null), "UNKNOWN");
 });
 
+test("a report on a page nobody reached does not judge that page", () => {
+  const r = run();
+  r.evidence.oracle.exercised = false;
+  assert.doesNotMatch(renderReport(r), /NOT found|Seen: none/);
+});
+
 test("the report renders all three verdicts", () => {
   const oracleFor = (a, b, exercised = true) => ({
     exercised,
