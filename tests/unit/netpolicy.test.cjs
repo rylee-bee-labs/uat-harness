@@ -225,6 +225,7 @@ test("journey guard: a popup sent round in circles is stopped, and one beside it
   assert.equal(await go(second, 200), "fulfill", "the second one lands");
   assert.equal(await go(first), "abort", "which does not start the first one's count again");
   assert.equal(await go(second), "fulfill", "and the second may be redirected afresh");
+  assert.equal(await go(first), "fulfill", "as may the first, once it was stopped");
 });
 
 test("journey guard: a top-level inline document is refused when the rule is told it is a navigation", async () => {
