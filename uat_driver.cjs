@@ -292,6 +292,9 @@ async function targetBox(locator, label, add) {
   return null;
 }
 
+// 43.6 is under 44, so never say 44.
+const hitSize = (box) => `${Math.floor(box.width)}x${Math.floor(box.height)}`;
+
 function elementLabel(el) {
   return `${el.tag}${el.type ? `[${el.type}]` : ""} "${clip(el.text || el.href || "(no accessible label)", 60)}"`;
 }
@@ -464,7 +467,7 @@ async function main() {
     if (!box) continue;
     if (box.width < 44 || box.height < 44) {
       counts.undersizedTargets++;
-      add("problem", label, `Hit area is ${Math.round(box.width)}x${Math.round(box.height)}px — under the 44x44px minimum.`, contractFor("target-size"));
+      add("problem", label, `Hit area is ${hitSize(box)}px, under the 44x44px minimum.`, contractFor("target-size"));
     }
     const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
     const before = await domSignature(page);
@@ -550,7 +553,7 @@ async function main() {
           if (!box) continue;
           if (box.width < 44 || box.height < 44) {
             counts.undersizedTargets++;
-            add("problem", `${formWhere} ${f.tag}[${f.type}] "${f.name}"`, `Hit area is ${Math.round(box.width)}x${Math.round(box.height)}px — under the 44x44px minimum.`, contractFor("target-size"));
+            add("problem", `${formWhere} ${f.tag}[${f.type}] "${f.name}"`, `Hit area is ${hitSize(box)}px, under the 44x44px minimum.`, contractFor("target-size"));
           }
           await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
           await page.mouse.down();
@@ -650,7 +653,7 @@ async function main() {
       if (!box) continue;
       if (box.width < 44 || box.height < 44) {
         counts.undersizedTargets++;
-        add("problem", label, `Hit area is ${Math.round(box.width)}x${Math.round(box.height)}px — under the 44x44px minimum a real fingertip needs.`, contractFor("target-size"));
+        add("problem", label, `Hit area is ${hitSize(box)}px, under the 44x44px minimum a real fingertip needs.`, contractFor("target-size"));
       }
       const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
       const before = await domSignature(mpage);

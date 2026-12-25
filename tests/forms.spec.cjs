@@ -48,3 +48,17 @@ test("forms: a submit that draws another view at the same address does not pass 
   }
   app.close();
 });
+
+test("a control just under 44 px is never said to be 44: mouse, touch and form fields", async () => {
+  const app = await startHttpServer((req, res) => {
+    res.writeHead(200, { "content-type": "text/html" });
+    res.end(`<style>button, input { box-sizing: border-box; width: 80px; height: 43.6px; margin: 0; }</style>
+      <form><button>Tall</button><input type="checkbox" name="ok"></form>`);
+  });
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), "uat-size-"));
+  const res = await runDriver(`${app.origin}/`, out, {});
+  app.close();
+
+  const sizes = JSON.parse(res.stdout).findings.filter((f) => /^Hit area/.test(f.what)).map((f) => `${f.where}: ${f.what.slice(12, 19)}`);
+  expect(sizes).toEqual(['button "Tall": 80x43px', 'form #0 input[checkbox] "ok": 80x43px', 'button "Tall" (touch): 80x43px']);
+});
