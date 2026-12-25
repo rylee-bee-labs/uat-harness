@@ -195,8 +195,9 @@ function emit(report, exitCode) {
     code = 1;
   }
   if (report) {
-    // The report in memory still holds what the page printed, a token included.
-    const text = (indent) => scrubBuffer(JSON.stringify(report, null, indent), AUTH_TOKEN).toString();
+    // The report in memory still holds what the page printed, a token included. Only its strings are scrubbed, before
+    // they become JSON: a token such as "true" must not touch the report's own words.
+    const text = (indent) => JSON.stringify(report, (_, v) => (typeof v === "string" ? scrubBuffer(v, AUTH_TOKEN).toString() : v), indent);
     // findings.json was staged and (on success) promoted; refresh it with the
     // redaction record. If finalization failed, nothing was promoted.
     try {

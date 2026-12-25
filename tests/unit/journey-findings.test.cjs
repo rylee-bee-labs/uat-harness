@@ -67,15 +67,19 @@ test("the smallest target named is the smallest of all, on any screen", () => {
   const ev = clean();
   ev.phone.home.measure.smallTargets = [{ name: "wide", w: 300, h: 40 }, { name: "narrow", w: 24, h: 60 }];
   ev.desktop.inbox.measure.smallTargets = [{ name: "tiny", w: 20, h: 20 }];
-  assert.match(buildFindings(ev).cold.find((c) => c.id === "small-targets").what, /Smallest: "tiny" at 20 by 20 px/);
+  const small = buildFindings(ev, { hints: { Hall: "Hall.tsx", Inbox: "Inbox.tsx" } }).cold.find((c) => c.id === "small-targets");
+  assert.match(small.what, /Smallest: "tiny" at 20 by 20 px/);
+  assert.deepEqual([small.screen, small.ref.file], ["Inbox on a desktop", "Inbox.tsx"]);
 });
 
 test("a phone first screen that hides the cue, or cuts it off, is a cold spot", () => {
   const ev = clean();
-  for (const y of [900, 820]) {
+  for (const y of [900, 820, 800.25]) {
     ev.phone.home.cue = { y, h: 44, w: 300 };
-    assert.ok(buildFindings(ev, {}).cold.some((c) => c.id === "phone-first-screen"), `${y}`);
+    assert.match(buildFindings(ev, {}).cold.find((c) => c.id === "phone-first-screen")?.what || "", new RegExp(`starts ${y} px`), `${y}`);
   }
+  ev.phone.home.cue = { y: 800.0000001, h: 44, w: 300 };
+  assert.ok(buildFindings(ev, {}).warm.some((w) => w.id === "phone-first-screen-ok"), "arithmetic dust is not a cut");
 });
 
 test("disagreeing counts are a cold spot; agreeing counts are warm", () => {

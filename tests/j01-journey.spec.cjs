@@ -73,14 +73,25 @@ test("J01: a newcomer who reached the wrong screen is FAIL (the oracle, not the 
 });
 
 test("J01: what the page tries during the guard's self-test stays on the record", async () => {
-  // Each fetch, the self-test's two included, also sends a write of the page's own.
-  const extra = `<script>var send = fetch; window.fetch = function () { send("/api/own", { method: "POST" }).catch(function () {}); return send.apply(this, arguments); };</script>`;
+  // Each fetch, the self-test's two included, also sends two writes of the page's own, one under a name like the test's.
+  const extra = `<script>var send = fetch; window.fetch = function () { ["/api/own", "/other/uat-guard-canary"].forEach(function (u) { send(u, { method: "POST" }).catch(function () {}); }); return send.apply(this, arguments); };</script>`;
   const { demo, out, res } = await journey({ extra });
   try {
     expect(res.status, res.stderr).toBe(0);
     const { blocked } = JSON.parse(fs.readFileSync(path.join(out, "private", "evidence.json"), "utf8")).lookOnly;
-    expect(blocked.filter((b) => b.path.endsWith("/own"))).toHaveLength(8);   // four page loads and two self-tests of two
-    expect(blocked.filter((b) => b.path.includes("canary"))).toEqual([]);
+    for (const own of ["/api/own", "/other/uat-guard-canary"]) {
+      expect(blocked.filter((b) => b.path.endsWith(own)), own).toHaveLength(8);   // four page loads and two self-tests of two
+    }
+    expect(blocked.filter((b) => b.path.includes("canary-"))).toEqual([]);        // the self-test's own
+  } finally { demo.cleanup(); }
+});
+
+test("J01: a phone line that ends a quarter of a pixel below the screen is not called on it", async () => {
+  const extra = `<meta name="viewport" content="width=device-width"><style>@media (max-width: 400px) { main a { position: absolute; top: 800.25px; height: 44px; } }</style>`;
+  const { demo, out, res } = await journey({ extra });
+  try {
+    expect(res.status, res.stderr).toBe(0);
+    expect(fs.readFileSync(path.join(out, "report.md"), "utf8")).toContain("It starts 800.25 px down and is 44 px tall; the screen is 844 px tall.");
   } finally { demo.cleanup(); }
 });
 

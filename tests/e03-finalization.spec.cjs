@@ -46,6 +46,21 @@ test("E03: no part of a long token the page itself prints is in the artifacts or
   expect(scanForToken(out, CANARY.slice(0, 8))).toEqual([]);
 });
 
+test("E03: a token that is also a JSON word leaves the report readable", async () => {
+  const app = await startHttpServer((req, res) => {
+    res.writeHead(200, { "content-type": "text/html" });
+    res.end(`<h1>Oops</h1><script>console.error("sent true")</script>`);
+  });
+  const out = outDir("word");
+  const res = await runDriver(`${app.origin}/`, out, { UAT_TOKEN: "true" });
+  app.close();
+
+  for (const text of [res.stdout, fs.readFileSync(path.join(out, "findings.json"), "utf8")]) {
+    expect(text).toContain("Console error: sent [REDACTED]");
+    expect(JSON.parse(text).redaction.ok).toBe(true);
+  }
+});
+
 test("E03 failed direct run still redacts and publishes nothing unredacted", async () => {
   const out = outDir("failed");
   // Port 1 is closed, so the page never loads; the driver still stops tracing.

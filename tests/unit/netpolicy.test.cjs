@@ -158,7 +158,7 @@ function journeyContext() {
   };
 }
 
-function fakeRoute({ url, method = "GET", isNavigation = false, status = 200, location = "" }) {
+function fakeRoute({ url, method = "GET", isNavigation = false, status = 200, location = "", frame = null }) {
   const calls = [];
   return {
     calls,
@@ -167,6 +167,7 @@ function fakeRoute({ url, method = "GET", isNavigation = false, status = 200, lo
       method: () => method,
       isNavigationRequest: () => isNavigation,
       headers: () => ({}),
+      frame: () => frame,
     }),
     continue: async () => { calls.push("continue"); },
     abort: async () => { calls.push("abort"); },
@@ -208,14 +209,22 @@ test("journey guard: the redirect hop of a navigation is decided as a navigation
   assert.equal(hop.isNavigation, true, "the hop of a navigation is a navigation too");
 });
 
-test("journey guard: a popup sent round in circles is stopped", async () => {
+test("journey guard: a popup sent round in circles is stopped, and one beside it is not", async () => {
   const context = journeyContext();
   await installJourneyGuard(context, { fixtureOrigin: O, decide: () => ({ action: "continue" }) });
-  const round = () => fakeRoute({ url: `${O}/round`, isNavigation: true, status: 302, location: "/round" });
-  const routes = Array.from({ length: 21 }, round);
-  for (const route of routes) await context.routes[0].handler(route);
+  const [first, second] = [0, 1].map(() => ({ page: () => ({}) }));
+  const go = async (frame, status = 302) => {
+    const route = fakeRoute({ url: `${O}/round`, isNavigation: true, status, location: status === 302 ? "/round" : "", frame });
+    await context.routes[0].handler(route);
+    return route.calls[1];
+  };
+  const took = [];
+  for (let i = 0; i < 20; i++) took.push(await go(first), await go(second));
+  assert.deepEqual(took, Array(40).fill("fulfill"));
 
-  assert.deepEqual(routes.map((r) => r.calls[1]), [...Array(20).fill("fulfill"), "abort"]);
+  assert.equal(await go(second, 200), "fulfill", "the second one lands");
+  assert.equal(await go(first), "abort", "which does not start the first one's count again");
+  assert.equal(await go(second), "fulfill", "and the second may be redirected afresh");
 });
 
 test("journey guard: a top-level inline document is refused when the rule is told it is a navigation", async () => {
