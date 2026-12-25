@@ -84,3 +84,24 @@ for (const [name, contextOptions] of CONTEXTS) {
     app.close();
   });
 }
+
+test("E01 token mode: a popup redirect never carries the token off origin", async ({ context, page }) => {
+  const off = await startHttpServer((req, res) => res.end("destination"));
+  const app = await startHttpServer((req, res, url) => {
+    if (url.pathname === "/hop") res.writeHead(302, { location: `${off.origin}/destination` });
+    res.end("start");
+  });
+  try {
+    await installRequestPolicy(context, { allowlist: [app.origin], token: CANARY });
+    await page.goto(app.origin);
+    const popup = page.waitForEvent("popup");
+    await page.evaluate(() => { window.open("/hop"); });
+    await (await popup).waitForLoadState();
+    expect(app.requests.some((r) => r.path === "/hop")).toBe(true);
+    expect(off.requests.some((r) => r.path === "/destination")).toBe(true);
+    expect(off.requests.filter((r) => r.headers.authorization)).toEqual([]);
+  } finally {
+    app.close();
+    off.close();
+  }
+});
