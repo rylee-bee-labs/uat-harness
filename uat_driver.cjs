@@ -179,6 +179,9 @@ function finalize() {
   return stats;
 }
 
+// What a page prints may hold the token, and a token cut short no longer matches it: scrub first, then cut.
+const clip = (text, max) => scrubBuffer(text, AUTH_TOKEN).toString().slice(0, max);
+
 // The single exit point for every run. Finalizes artifacts (fail closed),
 // records the redaction result, and prints the machine-readable report.
 function emit(report, exitCode) {
@@ -228,7 +231,7 @@ async function inventory(page, sel) {
         id: i,
         tag: el.tagName.toLowerCase(),
         type: el.getAttribute("type") || null,
-        text: (el.textContent || el.getAttribute("aria-label") || el.getAttribute("href") || "").trim().slice(0, 60),
+        text: (el.textContent || el.getAttribute("aria-label") || el.getAttribute("href") || "").trim(),
         href: el.getAttribute("href") || null,
         visible,
       };
@@ -290,7 +293,7 @@ async function targetBox(locator, label, add) {
 }
 
 function elementLabel(el) {
-  return `${el.tag}${el.type ? `[${el.type}]` : ""} "${el.text || el.href || "(no accessible label)"}"`;
+  return `${el.tag}${el.type ? `[${el.type}]` : ""} "${clip(el.text || el.href || "(no accessible label)", 60)}"`;
 }
 
 function trackPass(name, elements, add) {
@@ -397,8 +400,8 @@ async function main() {
   const page = await desktopCtx.newPage();
   await desktopPolicy.attachPage(page);
   let where = "load";
-  page.on("console", (m) => { if (m.type() === "error") add("problem", where, `Console error: ${m.text().slice(0, 300)}`); });
-  page.on("pageerror", (e) => add("problem", where, `Page crashed: ${e.message.slice(0, 300)}`));
+  page.on("console", (m) => { if (m.type() === "error") add("problem", where, `Console error: ${clip(m.text(), 300)}`); });
+  page.on("pageerror", (e) => add("problem", where, `Page crashed: ${clip(e.message, 300)}`));
   page.on("requestfailed", (r) => {
     const f = r.failure()?.errorText || "";
     if (/ERR_ABORTED/.test(f)) return; // includes our own read-only blocks — see installNetworkPolicy()
@@ -409,7 +412,7 @@ async function main() {
   try {
     resp = await page.goto(url, { waitUntil: "load", timeout: 20000 });
   } catch (e) {
-    add("problem", "load", `Could not load ${url} at all: ${e.message.slice(0, 300)}`);
+    add("problem", "load", `Could not load ${url} at all: ${clip(e.message, 300)}`);
     traces.desktop = await capture(path.join(STAGE_DIR, "trace-desktop.zip"), file => desktopCtx.tracing.stop({ path: file }), add);
     await desktopCtx.close();
     await browser.close();
@@ -623,7 +626,7 @@ async function main() {
   await mobileCtx.tracing.start({ screenshots: true, snapshots: true, sources: true });
   const mpage = await mobileCtx.newPage();
   await mobilePolicy.attachPage(mpage);
-  mpage.on("console", (m) => { if (m.type() === "error") add("problem", where, `Console error (mobile): ${m.text().slice(0, 300)}`); });
+  mpage.on("console", (m) => { if (m.type() === "error") add("problem", where, `Console error (mobile): ${clip(m.text(), 300)}`); });
   try {
     const first = await mpage.goto(url, { waitUntil: "load", timeout: 20000 });
     if (first && !first.ok() && first.status() !== firstStatus) throw new Error(`HTTP ${first.status()}`);
@@ -696,7 +699,7 @@ async function main() {
       }
     }
   } catch (e) {
-    add("problem", "mobile load", `Could not load ${url} on mobile emulation: ${e.message.slice(0, 300)}`);
+    add("problem", "mobile load", `Could not load ${url} on mobile emulation: ${clip(e.message, 300)}`);
   }
   traces.mobile = await capture(path.join(STAGE_DIR, "trace-mobile.zip"), file => mobileCtx.tracing.stop({ path: file }), add);
   const mobileVideoPath = await reportVideoPath("mobile", mpage, add);

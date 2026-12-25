@@ -31,18 +31,19 @@ test("E03 direct driver run: no canary token survives finalization", async () =>
   app.close();
 });
 
-test("E03: a token the page itself prints is in neither the findings nor stdout", async () => {
+test("E03: no part of a long token the page itself prints is in the artifacts or the output", async () => {
+  const token = CANARY.repeat(14); // longer than any text the driver, Playwright or axe keeps whole
   const app = await startHttpServer((req, res) => {
     res.writeHead(200, { "content-type": "text/html" });
-    res.end(`<h1>Oops</h1><script>console.error("sent ${CANARY}")</script>`);
+    res.end(`<h1>Oops</h1><button>${token}</button><img src="data:," title="${token}"><script>console.error("sent ${token}")</script>`);
   });
   const out = outDir("printed");
-  const res = await runDriver(`${app.origin}/`, out, { UAT_TOKEN: CANARY });
+  const res = await runDriver(`${app.origin}/`, out, { UAT_TOKEN: token });
   app.close();
 
   expect(res.stdout).toContain("Console error: sent [REDACTED]");
-  expect(res.stdout).not.toContain(CANARY);
-  expect(scanForToken(out, CANARY)).toEqual([]);
+  expect(res.stdout + res.stderr).not.toContain(CANARY.slice(0, 8));
+  expect(scanForToken(out, CANARY.slice(0, 8))).toEqual([]);
 });
 
 test("E03 failed direct run still redacts and publishes nothing unredacted", async () => {
