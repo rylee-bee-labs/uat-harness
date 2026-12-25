@@ -76,6 +76,22 @@ test("a scripted walk is no answer to whether somebody finds the way, and lends 
   assert.deepEqual([x.verdict, x.observed], ["NOT RUN", undefined]);
 });
 
+test("a scripted walk that failed is still said when only an unaided one was asked for", () => {
+  const find = { ...REQUEST.questions[1], discovery: "goal-only" };
+  const failed = piece("replay", [ok("usability", { verdict: "FAIL" })]);
+  const r = settle({ ...REQUEST, questions: [find] }, { build: { sha256: TODAY } }, [failed]);
+  assert.deepEqual([r.rows[0].verdict, r.noticed.map((n) => n.answer)], ["NOT RUN", ["usability"]]);
+});
+
+test("the receipt gives every attempt's reason and observation, not only the first", () => {
+  const touch = (over) => [both[0], ok("usability", over)];
+  const page = render(REQUEST, record(piece("replay", [], { ended: "it was stopped after 5 s" }),
+    piece("replay", touch({ verdict: "FAIL", reason: "the page differs", observed: "31 taps" }), { attempt: 2 }),
+    piece("replay", touch({ observed: "40 taps" }), { attempt: 3 })));
+  assert.match(page, /NOT RUN, then FAIL, then PASS \(it was stopped after 5 s, then the page differs\)/);
+  assert.match(page, /31 taps, then 40 taps/);
+});
+
 test("a question the runner left out names no tester", () => {
   const [x] = row(record(piece("replay", [both[0], { ...ok("usability"), verdict: "NOT RUN", reason: "no guard" }])), "touch");
   assert.deepEqual([x.verdict, x.reason, x.sees], ["NOT RUN", "no guard", null]);
@@ -158,6 +174,17 @@ test("one command leaves a record and a receipt", () => {
 
 test("a tester that changes the build has tested nothing", () => {
   assert.equal(night('fs.writeFileSync(build+"/index.html","other");leave(walk)').reach.verdict, "NOT VERIFIED");
+});
+
+test("a tester that takes a file of the build away costs one answer, not the record", () => {
+  const n = night('leave(walk);fs.rmSync(build+"/index.html")', {}, { args: ["--attempts", "2"] });
+  assert.equal(n.status, 0, n.said);
+  assert.deepEqual([n.reach.verdict, n.reach.reason], ["NOT VERIFIED", "the build files changed during the attempt"]);
+});
+
+test("a tester ended from outside did not finish, whatever it left", () => {
+  const { reach } = night('leave(walk);process.kill(process.pid, "SIGKILL")');
+  assert.deepEqual([reach.verdict, reach.reason], ["NOT RUN", "it was ended by SIGKILL"]);
 });
 
 test("half an output is not an answer, and no output is not a pass", () => {
