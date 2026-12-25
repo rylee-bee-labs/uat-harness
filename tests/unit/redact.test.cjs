@@ -27,6 +27,11 @@ test("scrubBuffer redacts the exact secret and any bearer-shaped value", () => {
   assert.ok(!/Bearer CANARY/.test(out));
 });
 
+test("scrubBuffer redacts the start of a token that a log cut short, and no other word", () => {
+  const cut = `title="${CANARY.slice(0, 12)}..." >${CANARY.slice(0, 15)}\u2026</b> CANARY-r and more...`;
+  assert.equal(scrubBuffer(cut, CANARY).toString(), `title="${REDACTED}..." >${REDACTED}\u2026</b> CANARY-r and more...`);
+});
+
 zipTest("redactArtifacts scrubs plain files and ZIP entries", () => {
   const dir = tmpDir("both");
   fs.writeFileSync(path.join(dir, "findings.json"), `{"note":"${CANARY}"}`);

@@ -7,11 +7,11 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 
-function html({ question, asker }) {
+function html({ question, asker, extra }) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Demo Home</title></head><body>
 <nav aria-label="Primary"><a href="/">Home</a> <a href="/inbox">Inbox, 1 waiting</a></nav>
 <main id="m"></main>
-<script>
+${extra}<script>
 fetch("/api/track", { method: "POST", body: "{}" }).catch(function () {});
 var m = document.getElementById("m");
 if (location.pathname === "/inbox") {
@@ -28,11 +28,11 @@ if (location.pathname === "/inbox") {
 </script></body></html>`;
 }
 
-function makeDemo({ asker = true, question = "Approve the demo plan?", build = true } = {}) {
+function makeDemo({ asker = true, question = "Approve the demo plan?", build = true, extra = "" } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "uat-demo-"));
   const dist = path.join(root, "dist");
   fs.mkdirSync(dist);
-  if (build) fs.writeFileSync(path.join(dist, "index.html"), html({ question, asker }));
+  if (build) fs.writeFileSync(path.join(dist, "index.html"), html({ question, asker, extra }));
   const jdir = path.join(root, "journey");
   fs.mkdirSync(jdir);
   fs.writeFileSync(path.join(jdir, "fixture-data.cjs"), `module.exports = {

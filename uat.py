@@ -50,8 +50,9 @@ uat_driver.cjs, which does the actual Playwright work in Node -- there is no Pyt
 Playwright package assumed here, and this script does not add one.
 
 Exit code is 1 only if a URL could not be reached at all (browser launch failure, page
-never loaded, dependencies unresolvable). Findings ("problem" / "note") are always
-reported, never turned into a silent pass/fail -- read the report.
+never loaded, dependencies unresolvable), or --out came with no URL. Findings
+("problem" / "note") are always reported, never turned into a silent pass/fail --
+read the report.
 
 NOTE: this really clicks, types into, and submits forms on whatever URL you give it.
 Point it at a local dev server or a built static site, never at a page you can't afford
@@ -318,9 +319,17 @@ def main(argv: list[str]) -> int:
         out_arg = Path(argv[i + 1])
         del argv[i:i + 2]
     urls = argv
+    if not urls:
+        print("uat: no URL given, so nothing was checked.", file=sys.stderr)
+        return 1
     worst = 0
+    used = set()
     for url in urls:
-        out_dir = out_arg if (out_arg and len(urls) == 1) else (out_arg / slug(url) if out_arg else OUT_ROOT / f"{slug(url)}-{int(time.time())}")
+        name = slug(url)
+        while name in used:  # /a?b and /a/b read the same as a folder name
+            name += "-2"
+        used.add(name)
+        out_dir = out_arg if (out_arg and len(urls) == 1) else (out_arg / name if out_arg else OUT_ROOT / f"{name}-{int(time.time())}")
         worst = max(worst, run_one(url, out_dir))
     return worst
 

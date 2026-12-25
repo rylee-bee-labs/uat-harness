@@ -21,6 +21,17 @@ class WrapperTests(unittest.TestCase):
             self.assertEqual(uat.run_one("sample", self.out), 1)
         return log.getvalue()
 
+    def test_urls_with_one_slug_keep_their_own_folders(self):
+        with patch.object(uat, "run_one", return_value=0) as run_one:
+            uat.main(["http://h/a?b", "http://h/a/b", "http://h/a-b", "--out", "OUT"])
+        self.assertEqual(len({call.args[1] for call in run_one.call_args_list}), 3)
+
+    def test_out_without_a_url_is_not_a_quiet_success(self):
+        log = StringIO()
+        with redirect_stderr(log):
+            self.assertEqual(uat.main(["--out", "OUT"]), 1)
+        self.assertIn("no URL", log.getvalue())
+
     def test_timeout_scrubs_before_taking_tail(self):
         marker = "private" * 300
         with patch.dict("os.environ", UAT_TOKEN=marker):

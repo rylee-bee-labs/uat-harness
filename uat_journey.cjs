@@ -18,6 +18,7 @@
 const fs = require("fs");
 const path = require("path");
 const { execFileSync } = require("child_process");
+const { randomUUID } = require("crypto");
 
 const { decideFixtureRequest } = require("./lib/policy.cjs");
 const { installJourneyGuard } = require("./lib/netpolicy.cjs");
@@ -139,15 +140,17 @@ async function main() {
     // Prove the look-only guard is armed in THIS run before anything else happens: a test write and a test
     // request to another address must both be stopped in the browser. Fail closed if either gets out.
     async function guardSelfTest(page) {
-      const before = blocked.length;
-      const r = await page.evaluate(async () => {
+      const own = [server.origin, "http://127.0.0.1:9"].map((origin) => `${origin}/uat-guard-canary-${randomUUID()}`);
+      const r = await page.evaluate(async ([post, off]) => {
         const out = {};
-        try { await fetch("/api/uat-guard-canary", { method: "POST", body: "{}" }); out.post = "sent"; } catch (_) { out.post = "blocked"; }
-        try { await fetch("http://127.0.0.1:9/uat-guard-canary"); out.off = "sent"; } catch (_) { out.off = "blocked"; }
+        try { await fetch(post, { method: "POST", body: "{}" }); out.post = "sent"; } catch (_) { out.post = "blocked"; }
+        try { await fetch(off); out.off = "sent"; } catch (_) { out.off = "blocked"; }
         return out;
-      });
-      const canary = blocked.splice(before); // the test's own blocks are not the walk's
-      if (r.post !== "blocked" || r.off !== "blocked" || canary.length < 2) {
+      }, own);
+      // The test's own two blocks are not the walk's; whatever the page tried meanwhile is, even under a like name.
+      const at = own.map((url) => blocked.findIndex((b) => b.path === url));
+      for (const i of at.filter((i) => i >= 0).sort((a, b) => b - a)) blocked.splice(i, 1);
+      if (r.post !== "blocked" || r.off !== "blocked" || at.includes(-1)) {
         throw new NotRun("NOT RUN (look-only guard not armed): the browser did not stop a test write. -> next: report this as a harness bug");
       }
       ev.guard = { armed: true };
@@ -235,7 +238,7 @@ async function main() {
       const link = page.getByRole("link", { name: /waiting for you/i }).first();
       const box = await link.boundingBox().catch(() => null);
       await shot(page, "05-home-phone", "Home on a 390 by 844 phone, first screen only");
-      ev.phone.home = { measure: home, cue: box ? { y: Math.round(box.y), h: Math.round(box.height), w: Math.round(box.width) } : null };
+      ev.phone.home = { measure: home, cue: box ? { y: box.y, h: box.height, w: box.width } : null };
       tl("phone", box ? `Phone Home: "waiting for you" starts ${Math.round(box.y)} px down a ${home.viewport.h} px screen.` : "Phone Home: no \"waiting for you\" link found.");
       ev.phone.tapped = false;
       if (box) {
@@ -272,7 +275,7 @@ async function main() {
     const screens = { "Home (first screen)": ev.desktop.home.measure.firstScreenText };
     if (ev.desktop.inbox) screens.Inbox = ev.desktop.inbox.measure.bodyText;
     const words = findWords(screens, jargon);
-    const findings = buildFindings({ ...ev, words }, { jargon, hints: journey.source_hints });
+    const findings = buildFindings({ ...ev, words }, { hints: journey.source_hints });
     // phone inbox: is the answer on the first screen?
     if (ev.phone.inbox && !ev.phone.inbox.questionVisible) {
       findings.cold.push({

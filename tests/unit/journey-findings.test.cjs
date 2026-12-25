@@ -2,6 +2,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { buildFindings, findWords, tabsBeforeMain, numberBefore } = require("../../lib/journey/findings.cjs");
+const { scanText } = require("../../lib/journey/finalize.cjs");
 
 const measure = (over = {}) => ({
   bodyText: "", firstScreenText: "", firstScreenWordCount: 10, viewport: { w: 1280, h: 800 }, overflowX: false,
@@ -62,10 +63,23 @@ test("small targets, sideways scroll and motion under reduce are cold spots", ()
   assert.ok(ids.includes("small-targets") && ids.includes("sideways-scroll") && ids.includes("motion-under-reduce"));
 });
 
-test("a phone first screen that hides the cue is a cold spot", () => {
+test("the smallest target named is the smallest of all, on any screen", () => {
   const ev = clean();
-  ev.phone.home.cue = { y: 900, h: 44, w: 300 };
-  assert.ok(buildFindings(ev, {}).cold.some((c) => c.id === "phone-first-screen"));
+  ev.phone.home.measure.smallTargets = [{ name: "wide", w: 300, h: 40 }, { name: "narrow", w: 24, h: 60 }];
+  ev.desktop.inbox.measure.smallTargets = [{ name: "tiny", w: 20, h: 20 }];
+  const small = buildFindings(ev, { hints: { Hall: "Hall.tsx", Inbox: "Inbox.tsx" } }).cold.find((c) => c.id === "small-targets");
+  assert.match(small.what, /Smallest: "tiny" at 20 by 20 px/);
+  assert.deepEqual([small.screen, small.ref.file], ["Inbox on a desktop", "Inbox.tsx"]);
+});
+
+test("a phone first screen that hides the cue, or cuts it off, is a cold spot", () => {
+  const ev = clean();
+  for (const y of [900, 820, 800.25]) {
+    ev.phone.home.cue = { y, h: 44, w: 300 };
+    assert.match(buildFindings(ev, {}).cold.find((c) => c.id === "phone-first-screen")?.what || "", new RegExp(`starts ${y} px`), `${y}`);
+  }
+  ev.phone.home.cue = { y: 800.0000001, h: 44, w: 300 };
+  assert.ok(buildFindings(ev, {}).warm.some((w) => w.id === "phone-first-screen-ok"), "arithmetic dust is not a cut");
 });
 
 test("disagreeing counts are a cold spot; agreeing counts are warm", () => {
@@ -164,6 +178,7 @@ test("an unreached Inbox cannot show a missing asker", () => {
   assert.ok(!f.cold.some(c => c.id === "who-not-shown"));
   assert.doesNotMatch(JSON.stringify(f.cold), /Inbox/);
   assert.match(f.unknowns.join(" "), /Inbox was never reached/);
+  assert.ok(!f.warm.some((w) => w.id === "way-in-is-short"));
 });
 
 test("a missing phone link explains why no tap happened", () => {
@@ -182,4 +197,13 @@ test("Home measurements do not count twice when neither device reached Inbox", (
   const small = buildFindings(ev).cold.find(c => c.id === "small-targets");
   assert.match(small.title, /^2 controls/);
   assert.doesNotMatch(small.what, /Inbox/);
+});
+
+test("an error that names an address or an image is counted, but its text cannot withhold the report", () => {
+  const ev = clean();
+  ev.console = { errors: ["could not reach http://127.0.0.1:8123/x.js", "plain trouble"], pageErrors: ["no /img/logo.png"] };
+  const found = buildFindings(ev, {}).cold.find((c) => c.id === "console-errors");
+  assert.match(found.title, /^3 errors/);
+  assert.match(found.what, /private evidence\) \| plain trouble \| \(an error/);
+  assert.deepEqual(scanText(found.what), []);
 });

@@ -72,6 +72,29 @@ test("J01: a newcomer who reached the wrong screen is FAIL (the oracle, not the 
   } finally { demo.cleanup(); }
 });
 
+test("J01: what the page tries during the guard's self-test stays on the record", async () => {
+  // Each fetch, the self-test's two included, also sends two writes of the page's own, one under a name like the test's.
+  const extra = `<script>var send = fetch; window.fetch = function () { ["/api/own", "/other/uat-guard-canary"].forEach(function (u) { send(u, { method: "POST" }).catch(function () {}); }); return send.apply(this, arguments); };</script>`;
+  const { demo, out, res } = await journey({ extra });
+  try {
+    expect(res.status, res.stderr).toBe(0);
+    const { blocked } = JSON.parse(fs.readFileSync(path.join(out, "private", "evidence.json"), "utf8")).lookOnly;
+    for (const own of ["/api/own", "/other/uat-guard-canary"]) {
+      expect(blocked.filter((b) => b.path.endsWith(own)), own).toHaveLength(8);   // four page loads and two self-tests of two
+    }
+    expect(blocked.filter((b) => b.path.includes("canary-"))).toEqual([]);        // the self-test's own
+  } finally { demo.cleanup(); }
+});
+
+test("J01: a phone line that ends a quarter of a pixel below the screen is not called on it", async () => {
+  const extra = `<meta name="viewport" content="width=device-width"><style>@media (max-width: 400px) { main a { position: absolute; top: 800.25px; height: 44px; } }</style>`;
+  const { demo, out, res } = await journey({ extra });
+  try {
+    expect(res.status, res.stderr).toBe(0);
+    expect(fs.readFileSync(path.join(out, "report.md"), "utf8")).toContain("It starts 800.25 px down and is 44 px tall; the screen is 844 px tall.");
+  } finally { demo.cleanup(); }
+});
+
 test("J01: no built app is NOT RUN (exit 2), with the way forward, and nothing is written", async () => {
   const { demo, out, res } = await journey({ build: false });
   try {
@@ -146,4 +169,13 @@ test("J01: measure actual reduced motion and distinguish unavailable animation i
   const missing = await measure(page);
   expect(missing.reducedMotion).toBe(false);
   expect(missing.runningInfiniteAnimations).toBeNull();
+});
+
+test("J01: a control just under 44 px is not shown as 44, and a plain section inside a named one keeps its name", async ({ page }) => {
+  const { measure, focusDescriptor } = require("../lib/journey/probes.cjs");
+  await page.setContent(`<section aria-label="Waiting on you"><section><header>
+    <button style="box-sizing:border-box;width:80px;height:43.6px">Open</button></header></section></section>`);
+  expect((await measure(page)).smallTargets).toEqual([{ name: "Open", w: 80, h: 43 }]);
+  await page.keyboard.press("Tab");
+  expect((await focusDescriptor(page)).region).toBe("Waiting on you");
 });

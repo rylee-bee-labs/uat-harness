@@ -71,7 +71,7 @@ function start(argv, { cwd, seconds, log, files = ["."] }) {
       }
     };
     child.on("error", (e) => end(null, `it could not start (${e.code || "unknown reason"})`));
-    child.on("exit", (code) => end(code, cleanup ? `it was stopped after ${seconds} s` : "finished"));
+    child.on("exit", (code, signal) => end(code, cleanup ? `it was stopped after ${seconds} s` : signal ? `it was ended by ${signal}` : "finished"));
   });
 }
 
@@ -79,10 +79,12 @@ async function attempt(run, n, request, root, stage) {
   const evidence = path.join("private", `${run.id}-${n}`);
   const out = path.join(stage, evidence);
   fs.mkdirSync(out, { recursive: true });
-  const before = hashBuild(root, request.files).sha256;
+  // A build that lost a file has changed. That costs this answer, not the attempts already made.
+  const seen = () => { try { return hashBuild(root, request.files).sha256; } catch { return null; } };
+  const before = seen();
   const argv = run.command.map((a) => a.replaceAll("{build}", root).replaceAll("{out}", out));
   const ran = await start(argv, { cwd: __dirname, seconds: request.budget_s, log: path.join(out, "command.log"), files: request.files });
-  const after = hashBuild(root, request.files).sha256;
+  const after = seen();
   const piece = { run: run.id, attempt: n, ...ran, build: null, answers: [], evidence };
   const { file, read } = readers[run.reads];
   const text = fs.existsSync(path.join(out, file)) ? fs.readFileSync(path.join(out, file), "utf8") : null;
@@ -91,7 +93,7 @@ async function attempt(run, n, request, root, stage) {
     const report = JSON.parse(text);
     piece.answers = read(report);
     // Only the runner can say which files it used. Stable local files alone prove nothing.
-    piece.build = before === after ? report.build?.sha256 : "changed during the attempt";
+    piece.build = before && before === after ? report.build?.sha256 : "changed during the attempt";
   } catch (e) { piece.unreadable = e instanceof SyntaxError ? `its ${file} is not whole` : e.message; }
   return piece;
 }

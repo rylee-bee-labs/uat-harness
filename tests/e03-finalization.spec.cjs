@@ -8,7 +8,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { REPO_ROOT, runDriver, runWrapper, scanForToken } = require("./helpers/run.cjs");
-const { startStaticServer, startStallingServer } = require("./helpers/servers.cjs");
+const { startHttpServer, startStaticServer, startStallingServer } = require("./helpers/servers.cjs");
 
 const CANARY = "CANARY-e03-token-7c1d-nt";
 
@@ -29,6 +29,36 @@ test("E03 direct driver run: no canary token survives finalization", async () =>
   const report = JSON.parse(fs.readFileSync(path.join(out, "findings.json"), "utf8"));
   expect(report.redaction && report.redaction.ok, "redaction should report success").toBe(true);
   app.close();
+});
+
+test("E03: no part of a long token the page itself prints is in the artifacts or the output", async () => {
+  const token = CANARY.repeat(14); // longer than any text the driver, Playwright or axe keeps whole
+  const app = await startHttpServer((req, res) => {
+    res.writeHead(200, { "content-type": "text/html" });
+    res.end(`<h1>Oops</h1><button>${token}</button><img src="data:," title="${token}"><script>console.error("sent ${token}")</script>`);
+  });
+  const out = outDir("printed");
+  const res = await runDriver(`${app.origin}/`, out, { UAT_TOKEN: token });
+  app.close();
+
+  expect(res.stdout).toContain("Console error: sent [REDACTED]");
+  expect(res.stdout + res.stderr).not.toContain(CANARY.slice(0, 8));
+  expect(scanForToken(out, CANARY.slice(0, 8))).toEqual([]);
+});
+
+test("E03: a token that is also a JSON word leaves the report readable", async () => {
+  const app = await startHttpServer((req, res) => {
+    res.writeHead(200, { "content-type": "text/html" });
+    res.end(`<h1>Oops</h1><script>console.error("sent true")</script>`);
+  });
+  const out = outDir("word");
+  const res = await runDriver(`${app.origin}/`, out, { UAT_TOKEN: "true" });
+  app.close();
+
+  for (const text of [res.stdout, fs.readFileSync(path.join(out, "findings.json"), "utf8")]) {
+    expect(text).toContain("Console error: sent [REDACTED]");
+    expect(JSON.parse(text).redaction.ok).toBe(true);
+  }
 });
 
 test("E03 failed direct run still redacts and publishes nothing unredacted", async () => {

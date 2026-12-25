@@ -19,6 +19,7 @@ const path = require("path");
 const { buildAuthAllowlist, isApprovedOrigin, decideRequest, normalizeOrigin, safePath } = require("./lib/policy.cjs");
 const { installRequestPolicy, installWebSocketPolicy } = require("./lib/netpolicy.cjs");
 const { finalizeArtifacts, stageDirFor } = require("./lib/artifacts.cjs");
+const { scrubBuffer } = require("./lib/redact.cjs");
 
 // ---- Dependency resolution -------------------------------------------------------------------
 // This repo is standalone: no hardcoded sibling project's node_modules. Resolution order:
@@ -141,10 +142,6 @@ const fmtBlocks = (ds) => ds.map((b) => b.kind === "websocket"
   ? `WebSocket message (${b.bytes} bytes) to ${b.path}`
   : `${b.method} ${b.path}${b.reason && !/read-only/.test(b.reason) ? ` [${b.reason}]` : ""}`).join(", ");
 
-function slug(s) {
-  return String(s).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "el";
-}
-
 function recordBlock(b) {
   blocked.push(b);
   if (b.kind === "websocket") {
@@ -182,6 +179,9 @@ function finalize() {
   return stats;
 }
 
+// What a page prints may hold the token, and a token cut short no longer matches it: scrub first, then cut.
+const clip = (text, max) => scrubBuffer(text, AUTH_TOKEN).toString().slice(0, max);
+
 // The single exit point for every run. Finalizes artifacts (fail closed),
 // records the redaction result, and prints the machine-readable report.
 function emit(report, exitCode) {
@@ -195,13 +195,16 @@ function emit(report, exitCode) {
     code = 1;
   }
   if (report) {
+    // The report in memory still holds what the page printed, a token included. Only its strings are scrubbed, before
+    // they become JSON: a token such as "true" must not touch the report's own words.
+    const text = (indent) => JSON.stringify(report, (_, v) => (typeof v === "string" ? scrubBuffer(v, AUTH_TOKEN).toString() : v), indent);
     // findings.json was staged and (on success) promoted; refresh it with the
     // redaction record. If finalization failed, nothing was promoted.
     try {
       const p = path.join(OUT_DIR, "findings.json");
-      if (report.redaction.ok && fs.existsSync(p)) fs.writeFileSync(p, JSON.stringify(report, null, 2));
+      if (report.redaction.ok && fs.existsSync(p)) fs.writeFileSync(p, text(2));
     } catch (_) { /* reporting best effort; never mask the run result */ }
-    console.log(JSON.stringify(report));
+    console.log(text());
   }
   process.exitCode = code;
 }
@@ -229,10 +232,9 @@ async function inventory(page, sel) {
         id: i,
         tag: el.tagName.toLowerCase(),
         type: el.getAttribute("type") || null,
-        text: (el.textContent || el.getAttribute("aria-label") || el.getAttribute("href") || "").trim().slice(0, 60),
+        text: (el.textContent || el.getAttribute("aria-label") || el.getAttribute("href") || "").trim(),
         href: el.getAttribute("href") || null,
         visible,
-        x: r.x, y: r.y, width: r.width, height: r.height,
       };
     });
   }, sel);
@@ -246,6 +248,8 @@ async function domSignature(page) {
 let firstStatus = null;
 async function reload(page, url, where, add) {
   try {
+    // Going to the same address again does not load it when it has a # in it, so leave it first.
+    if (url.includes("#")) await page.goto("about:blank");
     const response = await page.goto(url, { waitUntil: "domcontentloaded", timeout: 8000 });
     if (response && !response.ok() && response.status() !== firstStatus) throw new Error(`HTTP ${response.status()}`);
     return true;
@@ -289,8 +293,11 @@ async function targetBox(locator, label, add) {
   return null;
 }
 
+// 43.6 is under 44, so never say 44.
+const hitSize = (box) => `${Math.floor(box.width)}x${Math.floor(box.height)}`;
+
 function elementLabel(el) {
-  return `${el.tag}${el.type ? `[${el.type}]` : ""} "${el.text || el.href || "(no accessible label)"}"`;
+  return `${el.tag}${el.type ? `[${el.type}]` : ""} "${clip(el.text || el.href || "(no accessible label)", 60)}"`;
 }
 
 function trackPass(name, elements, add) {
@@ -397,8 +404,8 @@ async function main() {
   const page = await desktopCtx.newPage();
   await desktopPolicy.attachPage(page);
   let where = "load";
-  page.on("console", (m) => { if (m.type() === "error") add("problem", where, `Console error: ${m.text().slice(0, 300)}`); });
-  page.on("pageerror", (e) => add("problem", where, `Page crashed: ${e.message.slice(0, 300)}`));
+  page.on("console", (m) => { if (m.type() === "error") add("problem", where, `Console error: ${clip(m.text(), 300)}`); });
+  page.on("pageerror", (e) => add("problem", where, `Page crashed: ${clip(e.message, 300)}`));
   page.on("requestfailed", (r) => {
     const f = r.failure()?.errorText || "";
     if (/ERR_ABORTED/.test(f)) return; // includes our own read-only blocks — see installNetworkPolicy()
@@ -409,7 +416,7 @@ async function main() {
   try {
     resp = await page.goto(url, { waitUntil: "load", timeout: 20000 });
   } catch (e) {
-    add("problem", "load", `Could not load ${url} at all: ${e.message.slice(0, 300)}`);
+    add("problem", "load", `Could not load ${url} at all: ${clip(e.message, 300)}`);
     traces.desktop = await capture(path.join(STAGE_DIR, "trace-desktop.zip"), file => desktopCtx.tracing.stop({ path: file }), add);
     await desktopCtx.close();
     await browser.close();
@@ -461,7 +468,7 @@ async function main() {
     if (!box) continue;
     if (box.width < 44 || box.height < 44) {
       counts.undersizedTargets++;
-      add("problem", label, `Hit area is ${Math.round(box.width)}x${Math.round(box.height)}px — under the 44x44px minimum.`, contractFor("target-size"));
+      add("problem", label, `Hit area is ${hitSize(box)}px, under the 44x44px minimum.`, contractFor("target-size"));
     }
     const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
     const before = await domSignature(page);
@@ -502,27 +509,35 @@ async function main() {
 
   // ---- Forms: real typing, real selects, real submit ----
   where = "forms";
-  let forms = [];
-  if (await reload(page, url, where, add)) {
+  const loadForms = async () => {
+    if (!await reload(page, url, where, add)) return [];
     await page.waitForTimeout(500);
-    forms = await page.evaluate(() => Array.from(document.forms).map((f, i) => { f.setAttribute("data-uat-form", String(i)); return i; }));
-    process.stderr.write(`uat: forms pass, ${forms.length} forms\n`);
-  }
+    return page.evaluate(() => Array.from(document.forms).map((f, i) => { f.setAttribute("data-uat-form", String(i)); return i; }));
+  };
+  const forms = await loadForms();
+  process.stderr.write(`uat: forms pass, ${forms.length} forms\n`);
+  let left = false;
   for (const fi of forms) {
     const form = page.locator(`[data-uat-form="${fi}"]`);
+    // The submit before this one may have left the page, or drawn another view with forms of its own at the same address:
+    // load the page under test again, never go on with what is there now (fix #2 above).
+    if ((left || !await form.count()) && !(await loadForms()).includes(fi)) {
+      add("note", where, `Stopped at ${fi} of ${forms.length}, the rest were not tried: the next form was not there when the page was loaded again.`);
+      break;
+    }
+    left = false;
     const formWhere = `form #${fi}`;
     const fields = await form.evaluate((f) =>
       Array.from(f.elements).map((el, i) => {
         el.setAttribute("data-uat-field", String(i));
-        const type = (el.getAttribute("type") || el.tagName).toLowerCase();
-        return { i, tag: el.tagName.toLowerCase(), type, name: el.getAttribute("name") || el.getAttribute("aria-label") || "" };
+        return { i, tag: el.tagName.toLowerCase(), type: el.type, name: el.getAttribute("name") || el.getAttribute("aria-label") || "" };
       }),
     );
     let typed = 0;
     for (const f of fields) {
       const locator = form.locator(`[data-uat-field="${f.i}"]`);
       try {
-        if (f.tag === "textarea" || (f.tag === "input" && ["text", "email", "search", "tel", "url", "password", ""].includes(f.type))) {
+        if (f.tag === "textarea" || (f.tag === "input" && ["text", "email", "search", "tel", "url", "password"].includes(f.type))) {
           await locator.scrollIntoViewIfNeeded().catch(() => {});
           const box = await locator.boundingBox();
           if (!box) continue;
@@ -539,7 +554,7 @@ async function main() {
           if (!box) continue;
           if (box.width < 44 || box.height < 44) {
             counts.undersizedTargets++;
-            add("problem", `${formWhere} ${f.tag}[${f.type}] "${f.name}"`, `Hit area is ${Math.round(box.width)}x${Math.round(box.height)}px — under the 44x44px minimum.`, contractFor("target-size"));
+            add("problem", `${formWhere} ${f.tag}[${f.type}] "${f.name}"`, `Hit area is ${hitSize(box)}px, under the 44x44px minimum.`, contractFor("target-size"));
           }
           await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
           await page.mouse.down();
@@ -572,10 +587,7 @@ async function main() {
       } else if (after && before.url === after.url && before.bodyLen === after.bodyLen) {
         add("note", formWhere, "Submitting it with a real click caused no visible change (no navigation, no DOM change, no error message shown).");
       }
-      if (!after || after.url !== url) {
-        if (!await reload(page, url, formWhere, add)) break;
-        await page.waitForTimeout(300);
-      }
+      left = !after || after.url !== url;
     } else if (fields.length > 0) {
       add("note", formWhere, "Has fields but no submit button/input was found to click.");
     }
@@ -618,7 +630,7 @@ async function main() {
   await mobileCtx.tracing.start({ screenshots: true, snapshots: true, sources: true });
   const mpage = await mobileCtx.newPage();
   await mobilePolicy.attachPage(mpage);
-  mpage.on("console", (m) => { if (m.type() === "error") add("problem", where, `Console error (mobile): ${m.text().slice(0, 300)}`); });
+  mpage.on("console", (m) => { if (m.type() === "error") add("problem", where, `Console error (mobile): ${clip(m.text(), 300)}`); });
   try {
     const first = await mpage.goto(url, { waitUntil: "load", timeout: 20000 });
     if (first && !first.ok() && first.status() !== firstStatus) throw new Error(`HTTP ${first.status()}`);
@@ -642,7 +654,7 @@ async function main() {
       if (!box) continue;
       if (box.width < 44 || box.height < 44) {
         counts.undersizedTargets++;
-        add("problem", label, `Hit area is ${Math.round(box.width)}x${Math.round(box.height)}px — under the 44x44px minimum a real fingertip needs.`, contractFor("target-size"));
+        add("problem", label, `Hit area is ${hitSize(box)}px, under the 44x44px minimum a real fingertip needs.`, contractFor("target-size"));
       }
       const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
       const before = await domSignature(mpage);
@@ -691,7 +703,7 @@ async function main() {
       }
     }
   } catch (e) {
-    add("problem", "mobile load", `Could not load ${url} on mobile emulation: ${e.message.slice(0, 300)}`);
+    add("problem", "mobile load", `Could not load ${url} on mobile emulation: ${clip(e.message, 300)}`);
   }
   traces.mobile = await capture(path.join(STAGE_DIR, "trace-mobile.zip"), file => mobileCtx.tracing.stop({ path: file }), add);
   const mobileVideoPath = await reportVideoPath("mobile", mpage, add);
