@@ -1,6 +1,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
+process.env.UAT_MAX_ELEMENTS = "20";   // read once, when the driver is loaded
 const { reload, readAfter, capture, trackPass } = require("../../uat_driver.cjs");
 
 const fail = async () => { throw new Error("interrupted"); };

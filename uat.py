@@ -152,7 +152,8 @@ def withhold_staging(out_dir: Path) -> int | None:
     The driver writes artifacts to `<out_dir>/.staging/` and only promotes them
     after redaction. A timed-out or crashed driver can leave unredacted files
     there; removing the whole directory guarantees an incomplete run contributes
-    nothing publishable. Returns the number of files removed.
+    nothing publishable. Returns the number of files removed, or None when some
+    may still be there.
     """
     stage = out_dir / ".staging"
     def count():

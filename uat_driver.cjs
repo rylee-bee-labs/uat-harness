@@ -620,7 +620,8 @@ async function main() {
   await mobilePolicy.attachPage(mpage);
   mpage.on("console", (m) => { if (m.type() === "error") add("problem", where, `Console error (mobile): ${m.text().slice(0, 300)}`); });
   try {
-    await mpage.goto(url, { waitUntil: "load", timeout: 20000 });
+    const first = await mpage.goto(url, { waitUntil: "load", timeout: 20000 });
+    if (first && !first.ok() && first.status() !== firstStatus) throw new Error(`HTTP ${first.status()}`);
     await mpage.waitForTimeout(800);
     screenshots.mobile = await capture(path.join(STAGE_DIR, "mobile.png"), file => mpage.screenshot({ path: file, fullPage: true }), add);
     touch = trackPass("touch", (await inventory(mpage, CLICK_SEL)).filter(e => e.visible), add);

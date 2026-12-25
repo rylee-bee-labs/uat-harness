@@ -159,8 +159,10 @@ test("an unreached Inbox cannot show a missing asker", () => {
   const ev = clean();
   ev.oracle.exercised = false;
   ev.oracle.who_is_waiting.ok = false;
+  ev.desktop.axe = { Inbox: [{ id: "label", impact: "serious", help: "h", nodes: 1, targets: ["x"] }] };
   const f = buildFindings(ev);
   assert.ok(!f.cold.some(c => c.id === "who-not-shown"));
+  assert.doesNotMatch(JSON.stringify(f.cold), /Inbox/);
   assert.match(f.unknowns.join(" "), /Inbox was never reached/);
 });
 
