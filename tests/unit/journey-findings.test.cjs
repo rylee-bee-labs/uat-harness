@@ -78,8 +78,10 @@ test("a phone first screen that hides the cue, or cuts it off, is a cold spot", 
     ev.phone.home.cue = { y, h: 44, w: 300 };
     assert.match(buildFindings(ev, {}).cold.find((c) => c.id === "phone-first-screen")?.what || "", new RegExp(`starts ${y} px`), `${y}`);
   }
-  ev.phone.home.cue = { y: 800.0000001, h: 44, w: 300 };
-  assert.ok(buildFindings(ev, {}).warm.some((w) => w.id === "phone-first-screen-ok"), "arithmetic dust is not a cut");
+  ev.phone.home.cue = { y: 800.003, h: 44, w: 300 };
+  assert.ok(buildFindings(ev, {}).cold.some((c) => c.id === "phone-first-screen"), "a hair is a cut too");
+  ev.phone.home.cue = { y: 800, h: 44, w: 300 };
+  assert.ok(buildFindings(ev, {}).warm.some((w) => w.id === "phone-first-screen-ok"), "a line that just fits is on the screen");
 });
 
 test("disagreeing counts are a cold spot; agreeing counts are warm", () => {
