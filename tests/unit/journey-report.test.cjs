@@ -94,6 +94,27 @@ test("the look-only section counts blocked writes and writes that reached the se
   assert.match(md, /chose not to press: "Approve"/);
 });
 
+test("a dropped WebSocket message is a blocked write; a refused inline page is not", () => {
+  const sample = run();
+  const message = { kind: "websocket", method: "WS", path: "ws://127.0.0.1:1/ws", bytes: 5 };
+  sample.evidence.lookOnly.blocked.push(message, message,
+    { kind: "http", method: "GET", path: "blob:", reason: "inline scheme cannot be a top-level document" });
+  assert.match(renderReport(sample), /Write attempts blocked in the browser: \*\*3\*\*/);
+});
+
+test("an address the page called is counted, never printed, so it cannot withhold the report", () => {
+  const sample = run();
+  sample.evidence.lookOnly.blocked.push({ kind: "http", method: "GET", path: "http://127.0.0.1:8123/logo.png", reason: "fixture: off-origin request" });
+  const md = renderReport(sample);
+  assert.match(md, /anywhere but the local copy, blocked: \*\*1\*\*/);
+  assert.doesNotMatch(md, /logo\.png/);
+  assert.deepEqual(findUnsafe(md), []);
+});
+
+test("a finding with no known place in the source names none", () => {
+  assert.doesNotMatch(renderReport(run({ refs: { a: { file: null, resolved: null }, w1: { file: null, resolved: null } } })), /null/);
+});
+
 test("a report built from a normal run is public-safe", () => {
   assert.deepEqual(findUnsafe(renderReport(run())), []);
 });
@@ -102,6 +123,9 @@ test("findUnsafe catches real ports, machine paths, private addresses, private h
   assert.ok(findUnsafe("open http://127.0.0.1:8123/x").length);
   assert.ok(findUnsafe("see /var/home/someone/x").length);
   assert.ok(findUnsafe("at /home/someone/code").length);
+  for (const text of ["open '/home/someone/x'", '{"reason":"/home/someone/x"}', "dir=/var/x/y", "file:///home/someone/a.js", JSON.stringify("two\n/home/someone/x")]) {
+    assert.ok(findUnsafe(text).length, text);
+  }
   assert.ok(findUnsafe("host 192.168.1.20").length);
   assert.ok(findUnsafe("nas.example.lan").length);
   assert.ok(findUnsafe("Authorization: Bearer abcdefghijklmnop").length);
@@ -115,6 +139,7 @@ test("findUnsafe catches the address ranges it used to miss", () => {
   assert.ok(findUnsafe("host 0.0.0.0").length);
   // Neighbouring ranges: loopback, link-local, IPv6 loopback and ULA (fc00::/7).
   assert.ok(findUnsafe("host 127.0.0.53").length);
+  assert.ok(findUnsafe("host 127.0.0.53:8080").length);
   assert.ok(findUnsafe("host 127.0.0.1").length);
   assert.ok(findUnsafe("host 169.254.10.5").length);
   assert.ok(findUnsafe("http://[::1]:8080/").length);
