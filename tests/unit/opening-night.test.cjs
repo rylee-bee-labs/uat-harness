@@ -85,6 +85,13 @@ test("a failure nobody asked about is still said", () => {
   assert.equal(record(piece("replay", [...both, ok("saving", { verdict: "FAIL" })])).noticed[0].answer, "saving");
 });
 
+test("a failure nobody asked about is one failure, however often the run says it", () => {
+  const saving = (verdict) => ok("saving", { verdict });
+  for (const given of [["FAIL", "FAIL"], ["PASS", "FAIL"]]) {
+    assert.deepEqual(record(piece("replay", [...both, ...given.map(saving)])).noticed.map((n) => n.answer), ["saving"], given.join(", then "));
+  }
+});
+
 test("a request that could quietly drop or bend a question is refused", () => {
   const bad = (over) => () => checkRequest({ ...structuredClone(REQUEST), ...over });
   const question = (over) => bad({ questions: [{ ...REQUEST.questions[0], ...over }] });

@@ -11,6 +11,7 @@ const { decideFixtureRequest } = require("../lib/policy.cjs");
 const { startFixtureServer } = require("../lib/journey/fixture-server.cjs");
 const { makeDemo } = require("./helpers/demo-journey.cjs");
 const { run } = require("./helpers/run.cjs");
+const readers = require("../lib/opening-night/readers.cjs");
 
 const CLI = path.resolve(__dirname, "..", "uat_journey.cjs");
 
@@ -41,6 +42,11 @@ test("J01: the newcomer gets there, the harness verifies by oracle, nothing is w
     expect([summary.on, summary.build.files > 0]).toEqual(["keyboard, 1280 by 800", true]);
     expect(summary.unanswered).toEqual([]);                        // the made-up server knew every call
     expect(summary.look_only.blocked).toBeGreaterThan(0);          // the page's own POST on load was stopped in the browser
+    // Opening Night reads this same file. A renamed field must turn red here, not show up later as NOT VERIFIED.
+    const answers = readers.journey.read(summary);
+    expect(answers.map((a) => [a.id, a.verdict, a.on])).toEqual([["reach", "PASS", summary.on], ["look-only", "PASS", summary.on]]);
+    expect(JSON.stringify(answers)).not.toMatch(/undefined|NaN/);
+    expect(summary.build.sha256).toMatch(/^[0-9a-f]{64}$/);        // and it only counts an answer given on this exact build
     const report = fs.readFileSync(path.join(out, "report.md"), "utf8");
     expect(report).toMatch(/Got there\? PASS/);
     expect(report).toMatch(/chose not to press: "Approve now"/);   // the writing button was seen and refused
