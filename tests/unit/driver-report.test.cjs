@@ -4,8 +4,9 @@ const assert = require("node:assert/strict");
 process.env.UAT_MAX_ELEMENTS = "20";   // read once, when the driver is loaded
 
 // The driver needs Playwright, and this suite must also run where node_modules is not present: skip there, not fail.
-let driver = null;
-try { require.resolve("@playwright/test"); driver = require("../../uat_driver.cjs"); } catch (e) { if (e.code !== "MODULE_NOT_FOUND") throw e; }
+let playwrightPath;
+try { playwrightPath = require.resolve("@playwright/test"); } catch (e) { if (e.code !== "MODULE_NOT_FOUND") throw e; }
+const driver = playwrightPath ? require("../../uat_driver.cjs") : null;
 const { reload, readAfter, capture, trackPass } = driver || {};
 const driverTest = (name, fn) => test(name, { skip: driver ? false : "Playwright is not installed here" }, fn);
 
