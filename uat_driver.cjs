@@ -19,6 +19,7 @@ const path = require("path");
 const { buildAuthAllowlist, isApprovedOrigin, decideRequest, normalizeOrigin, safePath } = require("./lib/policy.cjs");
 const { installRequestPolicy, installWebSocketPolicy } = require("./lib/netpolicy.cjs");
 const { finalizeArtifacts, stageDirFor } = require("./lib/artifacts.cjs");
+const { scrubBuffer } = require("./lib/redact.cjs");
 
 // ---- Dependency resolution -------------------------------------------------------------------
 // This repo is standalone: no hardcoded sibling project's node_modules. Resolution order:
@@ -195,13 +196,15 @@ function emit(report, exitCode) {
     code = 1;
   }
   if (report) {
+    // The report in memory still holds what the page printed, a token included.
+    const text = (indent) => scrubBuffer(JSON.stringify(report, null, indent), AUTH_TOKEN).toString();
     // findings.json was staged and (on success) promoted; refresh it with the
     // redaction record. If finalization failed, nothing was promoted.
     try {
       const p = path.join(OUT_DIR, "findings.json");
-      if (report.redaction.ok && fs.existsSync(p)) fs.writeFileSync(p, JSON.stringify(report, null, 2));
+      if (report.redaction.ok && fs.existsSync(p)) fs.writeFileSync(p, text(2));
     } catch (_) { /* reporting best effort; never mask the run result */ }
-    console.log(JSON.stringify(report));
+    console.log(text());
   }
   process.exitCode = code;
 }
