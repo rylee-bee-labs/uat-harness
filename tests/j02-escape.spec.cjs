@@ -33,6 +33,7 @@ async function appServer(decoy, script) {
   return listen((req, res) => {
     if (req.method !== "GET" && req.method !== "HEAD") writes.push(`${req.method} ${req.url}`);
     if (req.url === "/hop") { res.writeHead(302, { Location: `${decoy}/hop` }); return res.end(); }
+    if (req.url === "/two-hops") { res.writeHead(302, { Location: "/hop" }); return res.end(); }
     if (req.url === "/refresh") {
       res.writeHead(200, { "Content-Type": "text/html" });
       return res.end(`<meta http-equiv="refresh" content="0;url=${decoy}/refresh">`);
@@ -62,6 +63,7 @@ const VECTORS = {
   "form submit": () => document.getElementById("form").submit(),
   "window.open": () => { window.open(`${DECOY}/open`); },
   "window.open of a redirect": () => { window.open("/hop"); },
+  "window.open of two redirects": () => { window.open("/two-hops"); },
   "window.open then navigate": () => { const w = window.open("about:blank"); w.location = `${DECOY}/later`; },
   "link with target=_blank": () => document.getElementById("link").click(),
   "dedicated worker": () => { new Worker("/w.js"); },
