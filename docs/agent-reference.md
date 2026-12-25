@@ -80,7 +80,7 @@ Full inventory is the next section.
 | `contracts/{personas,journeys,acceptance}/` | Templates + one example each | docs work only |
 | `package.json` | Scripts `uat`, `check`, `test:unit`, `test:browser`, `test`; deps | rarely |
 | `tests/unit/*.test.cjs` | Browser-free unit tests for the policy, netpolicy, redaction, artifact and `lib/journey/` modules (all but `probes.cjs`), the game-deck library seam, and the shape of `docs/offer-receipt.md` | when changing those decisions |
-| `tests/*.spec.cjs` | Playwright acceptance fixtures: E01/E02/E03 (canary tokens only), J01 (a journey run) and J02 (ways a page might escape the fixture) | when changing the guarantees |
+| `tests/*.spec.cjs` | Playwright acceptance fixtures: E01/E02/E03 (canary tokens only), J01 (a journey run), J02 (ways a page might escape the fixture) and `forms.spec.cjs` (the driver's forms pass) | when changing the guarantees |
 | `.github/workflows/ci.yml` | CI: unit tests + Playwright fixtures on chromium | when changing what CI proves |
 | `README.md` | Short human entry point: what this is, is it running, how to run it, where to read more | keep in sync with behaviour |
 | `uat-out/`, `runs/`, `playwright-report/` | Run output (gitignored): screenshots, traces, videos, reports | to review a run; never commit |
