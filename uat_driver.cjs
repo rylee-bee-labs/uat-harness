@@ -244,6 +244,8 @@ async function domSignature(page) {
 let firstStatus = null;
 async function reload(page, url, where, add) {
   try {
+    // Going to the same address again does not load it when it has a # in it, so leave it first.
+    if (url.includes("#")) await page.goto("about:blank");
     const response = await page.goto(url, { waitUntil: "domcontentloaded", timeout: 8000 });
     if (response && !response.ok() && response.status() !== firstStatus) throw new Error(`HTTP ${response.status()}`);
     return true;
@@ -500,20 +502,23 @@ async function main() {
 
   // ---- Forms: real typing, real selects, real submit ----
   where = "forms";
-  let forms = [];
-  const tagForms = () => page.evaluate(() => Array.from(document.forms).map((f, i) => { f.setAttribute("data-uat-form", String(i)); return i; }));
-  if (await reload(page, url, where, add)) {
+  const loadForms = async () => {
+    if (!await reload(page, url, where, add)) return [];
     await page.waitForTimeout(500);
-    forms = await tagForms();
-    process.stderr.write(`uat: forms pass, ${forms.length} forms\n`);
-  }
+    return page.evaluate(() => Array.from(document.forms).map((f, i) => { f.setAttribute("data-uat-form", String(i)); return i; }));
+  };
+  const forms = await loadForms();
+  process.stderr.write(`uat: forms pass, ${forms.length} forms\n`);
+  let left = false;
   for (const fi of forms) {
     const form = page.locator(`[data-uat-form="${fi}"]`);
-    // The submit before this one may have loaded a fresh page, with no markers on it (fix #2 above).
-    if (!await form.count() && !(await tagForms()).includes(fi)) {
-      add("note", where, `Stopped at ${fi} of ${forms.length}, the rest were not tried: the form list changed after a submit.`);
+    // The submit before this one may have left the page, or drawn another view with forms of its own at the same address:
+    // load the page under test again, never go on with what is there now (fix #2 above).
+    if ((left || !await form.count()) && !(await loadForms()).includes(fi)) {
+      add("note", where, `Stopped at ${fi} of ${forms.length}, the rest were not tried: the next form was not there when the page was loaded again.`);
       break;
     }
+    left = false;
     const formWhere = `form #${fi}`;
     const fields = await form.evaluate((f) =>
       Array.from(f.elements).map((el, i) => {
@@ -575,10 +580,7 @@ async function main() {
       } else if (after && before.url === after.url && before.bodyLen === after.bodyLen) {
         add("note", formWhere, "Submitting it with a real click caused no visible change (no navigation, no DOM change, no error message shown).");
       }
-      if (!after || after.url !== url) {
-        if (!await reload(page, url, formWhere, add)) break;
-        await page.waitForTimeout(300);
-      }
+      left = !after || after.url !== url;
     } else if (fields.length > 0) {
       add("note", formWhere, "Has fields but no submit button/input was found to click.");
     }
