@@ -506,26 +506,31 @@ async function main() {
   // ---- Forms: real typing, real selects, real submit ----
   where = "forms";
   let forms = [];
+  const tagForms = () => page.evaluate(() => Array.from(document.forms).map((f, i) => { f.setAttribute("data-uat-form", String(i)); return i; }));
   if (await reload(page, url, where, add)) {
     await page.waitForTimeout(500);
-    forms = await page.evaluate(() => Array.from(document.forms).map((f, i) => { f.setAttribute("data-uat-form", String(i)); return i; }));
+    forms = await tagForms();
     process.stderr.write(`uat: forms pass, ${forms.length} forms\n`);
   }
   for (const fi of forms) {
     const form = page.locator(`[data-uat-form="${fi}"]`);
+    // The submit before this one may have loaded a fresh page, with no markers on it (fix #2 above).
+    if (!await form.count() && !(await tagForms()).includes(fi)) {
+      add("note", where, `Stopped at ${fi} of ${forms.length}, the rest were not tried: the form list changed after a submit.`);
+      break;
+    }
     const formWhere = `form #${fi}`;
     const fields = await form.evaluate((f) =>
       Array.from(f.elements).map((el, i) => {
         el.setAttribute("data-uat-field", String(i));
-        const type = (el.getAttribute("type") || el.tagName).toLowerCase();
-        return { i, tag: el.tagName.toLowerCase(), type, name: el.getAttribute("name") || el.getAttribute("aria-label") || "" };
+        return { i, tag: el.tagName.toLowerCase(), type: el.type, name: el.getAttribute("name") || el.getAttribute("aria-label") || "" };
       }),
     );
     let typed = 0;
     for (const f of fields) {
       const locator = form.locator(`[data-uat-field="${f.i}"]`);
       try {
-        if (f.tag === "textarea" || (f.tag === "input" && ["text", "email", "search", "tel", "url", "password", ""].includes(f.type))) {
+        if (f.tag === "textarea" || (f.tag === "input" && ["text", "email", "search", "tel", "url", "password"].includes(f.type))) {
           await locator.scrollIntoViewIfNeeded().catch(() => {});
           const box = await locator.boundingBox();
           if (!box) continue;
