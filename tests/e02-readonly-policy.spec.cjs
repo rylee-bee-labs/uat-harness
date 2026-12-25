@@ -146,3 +146,38 @@ test("E02 control: with read-only off, the WebSocket write reaches the server", 
   app.close();
   ws.close();
 });
+
+for (const source of ["form", "popup", "page", "writable"]) {
+  test(`E02 token mode: ${source} POST`, async ({ context, page }) => {
+    const app = await startHttpServer((req, res, url) => {
+      res.writeHead(200, { "content-type": "text/html" });
+      res.end(url.pathname === "/popup"
+        ? '<script>fetch("/write", { method: "POST" }).catch(() => {})</script>'
+        : '<form method="post" target="_blank" action="/write"></form>');
+    });
+    try {
+      const blocked = [];
+      const readOnly = source !== "writable";
+      await installRequestPolicy(context, {
+        allowlist: [app.origin], token: "CANARY-e02", readOnly, onBlock: (b) => blocked.push(b),
+      });
+      await page.goto(app.origin);
+      expect(app.requests[0].headers.authorization).toBe("Bearer CANARY-e02");
+
+      const settled = Promise.race(["requestfailed", "requestfinished"].map((event) =>
+        context.waitForEvent(event, (req) => req.method() === "POST")));
+      await page.evaluate((source) => {
+        if (source === "form") document.forms[0].submit();
+        else if (source === "popup") window.open("/popup");
+        else return fetch("/write", { method: "POST" }).then(() => {}, () => {});
+      }, source);
+      await settled;
+
+      const writes = app.requests.filter((r) => r.method === "POST");
+      expect.soft(writes.map((r) => r.path)).toEqual(readOnly ? [] : ["/write"]);
+      expect(blocked.map((b) => [b.method, b.path])).toEqual(readOnly ? [["POST", `${app.origin}/write`]] : []);
+    } finally {
+      app.close();
+    }
+  });
+}
