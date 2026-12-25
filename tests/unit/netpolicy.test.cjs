@@ -208,6 +208,16 @@ test("journey guard: the redirect hop of a navigation is decided as a navigation
   assert.equal(hop.isNavigation, true, "the hop of a navigation is a navigation too");
 });
 
+test("journey guard: a popup sent round in circles is stopped", async () => {
+  const context = journeyContext();
+  await installJourneyGuard(context, { fixtureOrigin: O, decide: () => ({ action: "continue" }) });
+  const round = () => fakeRoute({ url: `${O}/round`, isNavigation: true, status: 302, location: "/round" });
+  const routes = Array.from({ length: 21 }, round);
+  for (const route of routes) await context.routes[0].handler(route);
+
+  assert.deepEqual(routes.map((r) => r.calls[1]), [...Array(20).fill("fulfill"), "abort"]);
+});
+
 test("journey guard: a top-level inline document is refused when the rule is told it is a navigation", async () => {
   const context = journeyContext();
   const blocked = [];

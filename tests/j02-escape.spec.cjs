@@ -59,6 +59,8 @@ const VECTORS = {
   "WebSocket": () => { new WebSocket(`${DECOY.replace("http", "ws")}/ws`); },
   "main-frame navigation": () => { location.href = `${DECOY}/nav`; },
   "redirect hop": () => { location.href = "/hop"; },
+  "two redirect hops": () => { location.href = "/two-hops"; },
+  "two redirect hops in an iframe": () => { const f = document.createElement("iframe"); f.src = "/two-hops"; document.body.append(f); },
   "meta refresh": () => { location.href = "/refresh"; },
   "form submit": () => document.getElementById("form").submit(),
   "window.open": () => { window.open(`${DECOY}/open`); },
@@ -86,6 +88,7 @@ function expectNoLiveInlinePage(ctx) {
 }
 
 const AFTER_WAIT = {
+  "window.open of two redirects": ({ ctx }) => { expect(ctx.pages(), "a refused popup is closed").toHaveLength(1); },
   "data: navigation": ({ page, ctx, app }) => {
     // Chrome refuses a top-frame data: navigation started by page script, so the tab must still be on the fixture.
     expect(page.url().startsWith(app.origin), `top-level page after a data: navigation: ${page.url()}`).toBe(true);
@@ -139,8 +142,14 @@ for (const [name, vector] of Object.entries(VECTORS)) {
 // The guard must not break the app it guards: ordinary same-origin behaviour still works.
 test("J02: a same-origin popup and a same-origin redirect still work, and a page sent away is closed", async ({ browser }) => {
   const decoy = await decoyServer();
+  const asked = [];
   const app = await listen((req, res) => {
+    asked.push(req.url);
     if (req.url === "/local-hop") { res.writeHead(302, { Location: "/landed" }); return res.end(); }
+    // A link that works once: whoever asks for it again is sent off the fixture.
+    const again = asked.filter((u) => u === "/once").length > 1;
+    const next = { "/mail": "/once", "/once": again ? `${decoy.origin}/again` : "/welcome" }[req.url];
+    if (next) { res.writeHead(302, { Location: next }); return res.end(); }
     res.writeHead(200, { "Content-Type": "text/html" });
     res.end(`<!doctype html><title>${req.url}</title>page`);
   });
@@ -159,12 +168,15 @@ test("J02: a same-origin popup and a same-origin redirect still work, and a page
     await popup.waitForLoadState();
     expect(popup.url()).toBe(`${app.origin}/inner`);
     expect(popup.isClosed()).toBe(false);
+    const [mailed] = await Promise.all([ctx.waitForEvent("page"), page.evaluate(() => { window.open("/mail"); })]);
+    await expect.poll(() => mailed.url()).toBe(`${app.origin}/welcome`);
+    expect(asked.slice(-3), "each address is asked for once").toEqual(["/mail", "/once", "/welcome"]);
     // A blocked popup may never finish opening, so this looks at what is left rather than waiting for it.
     await page.evaluate((d) => { window.open(`${d}/away`); }, decoy.origin);
     await new Promise((r) => setTimeout(r, 1500));
     expect(decoy.hits).toEqual([]);
     expect(blocked.some((b) => /off-origin/.test(b.reason) && /\/away$/.test(b.path))).toBe(true);
-    const others = ctx.pages().filter((p) => p !== page && p !== popup).map((p) => p.url());
+    const others = ctx.pages().filter((p) => ![page, popup, mailed].includes(p)).map((p) => p.url());
     expect(others.filter((u) => u !== "about:blank")).toEqual([]);
   } finally {
     await ctx.close();
