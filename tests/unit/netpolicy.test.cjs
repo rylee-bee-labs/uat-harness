@@ -12,7 +12,7 @@ const tick = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // A fake page + CDP session: enough of both for installCdpRequestPolicy, and a
 // `sent` log so a test can see exactly which protocol call answered a request.
-function harness() {
+function harness(options = {}) {
   const sent = [];
   const blocked = [];
   const handlers = {};
@@ -30,6 +30,7 @@ function harness() {
     // Unlike uat_journey.cjs, whose hook forwards isNavigation, this hook drops it on purpose: the
     // inline-document backstop in lib/netpolicy.cjs must hold even when the rule is never told.
     decide: ({ url, method }) => decideFixtureRequest({ url, method, fixtureOrigin: O, allowWrites: false }),
+    ...options,
   });
   return { sent, blocked, handlers, ready };
 }
@@ -46,7 +47,7 @@ function pause(handlers, ev) {
     requestId: ev.id,
     resourceType: ev.resourceType || "Document",
     redirectedRequestId: ev.redirectedRequestId,
-    request: { url: ev.url, method: ev.method || "GET", headers: {} },
+    request: { url: ev.url, method: ev.method || "GET", headers: ev.headers || {} },
   });
 }
 
@@ -125,6 +126,21 @@ test("inline: a data: image subresource is still allowed (only top-level documen
   await tick();
 
   assert.ok(sentFor(h.sent, "Fetch.continueRequest", "i1"), "an inline image is not a document and still loads");
+});
+
+test("token mode: the page's own Authorization header never leaves the approved origin, nor rides beside the token", async () => {
+  const h = harness({ decide: undefined, token: "TOKEN", allowlist: [O] });
+  const policy = await h.ready;
+  await policy.attachPage(fakePage());
+
+  const headers = { authorization: "Bearer page", accept: "*/*" };
+  pause(h.handlers, { id: "off", url: "http://other.test/api", resourceType: "Fetch", headers });
+  pause(h.handlers, { id: "own", url: `${O}/api`, resourceType: "Fetch", headers });
+  await tick();
+
+  const sentHeaders = (id) => h.sent.find((s) => s.params?.requestId === id).params.headers;
+  assert.deepEqual(sentHeaders("off"), [{ name: "accept", value: "*/*" }]);
+  assert.deepEqual(sentHeaders("own"), [{ name: "accept", value: "*/*" }, { name: "Authorization", value: "Bearer TOKEN" }]);
 });
 
 // A journey's guard, without a browser: a fake context that records the route handler, and a fake route
