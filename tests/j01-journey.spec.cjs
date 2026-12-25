@@ -72,6 +72,18 @@ test("J01: a newcomer who reached the wrong screen is FAIL (the oracle, not the 
   } finally { demo.cleanup(); }
 });
 
+test("J01: what the page tries during the guard's self-test stays on the record", async () => {
+  // Each fetch, the self-test's two included, also sends a write of the page's own.
+  const extra = `<script>var send = fetch; window.fetch = function () { send("/api/own", { method: "POST" }).catch(function () {}); return send.apply(this, arguments); };</script>`;
+  const { demo, out, res } = await journey({ extra });
+  try {
+    expect(res.status, res.stderr).toBe(0);
+    const { blocked } = JSON.parse(fs.readFileSync(path.join(out, "private", "evidence.json"), "utf8")).lookOnly;
+    expect(blocked.filter((b) => b.path.endsWith("/own"))).toHaveLength(8);   // four page loads and two self-tests of two
+    expect(blocked.filter((b) => b.path.includes("canary"))).toEqual([]);
+  } finally { demo.cleanup(); }
+});
+
 test("J01: no built app is NOT RUN (exit 2), with the way forward, and nothing is written", async () => {
   const { demo, out, res } = await journey({ build: false });
   try {

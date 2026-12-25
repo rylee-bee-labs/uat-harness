@@ -139,14 +139,15 @@ async function main() {
     // Prove the look-only guard is armed in THIS run before anything else happens: a test write and a test
     // request to another address must both be stopped in the browser. Fail closed if either gets out.
     async function guardSelfTest(page) {
-      const before = blocked.length;
       const r = await page.evaluate(async () => {
         const out = {};
         try { await fetch("/api/uat-guard-canary", { method: "POST", body: "{}" }); out.post = "sent"; } catch (_) { out.post = "blocked"; }
         try { await fetch("http://127.0.0.1:9/uat-guard-canary"); out.off = "sent"; } catch (_) { out.off = "blocked"; }
         return out;
       });
-      const canary = blocked.splice(before); // the test's own blocks are not the walk's
+      // The test's own blocks are not the walk's; what the page tried meanwhile is.
+      const canary = blocked.filter((b) => b.path.endsWith("/uat-guard-canary"));
+      for (const b of canary) blocked.splice(blocked.indexOf(b), 1);
       if (r.post !== "blocked" || r.off !== "blocked" || canary.length < 2) {
         throw new NotRun("NOT RUN (look-only guard not armed): the browser did not stop a test write. -> next: report this as a harness bug");
       }
