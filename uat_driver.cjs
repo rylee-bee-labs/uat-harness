@@ -16,10 +16,27 @@
 "use strict";
 const fs = require("fs");
 const path = require("path");
+const util = require("util");
 const { buildAuthAllowlist, isApprovedOrigin, decideRequest, normalizeOrigin, safePath } = require("./lib/policy.cjs");
 const { installRequestPolicy, installWebSocketPolicy } = require("./lib/netpolicy.cjs");
 const { finalizeArtifacts, stageDirFor } = require("./lib/artifacts.cjs");
 const { scrubBuffer } = require("./lib/redact.cjs");
+
+// Optional bearer token for a walkthrough of a live, authenticated app.
+// Deliberately environment-only at rest. E01: it is NEVER put into context-wide
+// `extraHTTPHeaders` -- that applies to every request a page makes, so an
+// off-origin image, link, popup or redirect hop would receive it. Instead the
+// request policy (lib/netpolicy.cjs) attaches it per-request, and only for a
+// scheme/host/port in AUTH_ALLOWLIST. E03: Playwright traces DO record request
+// headers, so the driver redacts the token from every artifact -- inside trace
+// ZIPs too -- during finalization (lib/redact.cjs) BEFORE promotion into the
+// output directory; a scrub failure withholds the artifacts (fail closed).
+// Defined up here: a startup error can already name it.
+const AUTH_TOKEN = process.env.UAT_TOKEN || "";
+// What a page prints may hold the token, and a token cut short no longer matches it: scrub first, then cut.
+const clip = (text, max) => scrubBuffer(text, AUTH_TOKEN).toString().slice(0, max);
+// Every word on stderr goes through here: a label, a path or an outside error can name the token.
+const say = (text) => process.stderr.write(clip(text, Infinity));
 
 // ---- Dependency resolution -------------------------------------------------------------------
 // This repo is standalone: no hardcoded sibling project's node_modules. Resolution order:
@@ -27,8 +44,8 @@ const { scrubBuffer } = require("./lib/redact.cjs");
 //   (b) ./node_modules     — this repo's own install (npm install)
 //   (c) bare require       — whatever node's normal resolution finds from this file upward
 function bail(msg) {
-  console.error(msg);
-  console.log(JSON.stringify({ ok: false, reason: msg, findings: [], counts: {} }));
+  say(`${msg}\n`);
+  console.log(JSON.stringify({ ok: false, reason: clip(msg, Infinity), findings: [], counts: {} }));
   process.exit(1);
 }
 const firstLine = (e) => String((e && e.message) || e).split("\n")[0];
@@ -83,13 +100,14 @@ function loadContractMap() {
   const p = explicit || path.join(__dirname, "contract-map.json");
   const fail = (why) => {
     if (explicit) bail(`uat: UAT_CONTRACT_MAP points at ${explicit} but it could not be used: ${why}\n  Fix the path/content, or unset UAT_CONTRACT_MAP to use ./contract-map.json.`);
-    process.stderr.write(`uat: contract map unusable (${why}) -- axe violations will fall back to "general accessibility".\n`);
+    say(`uat: contract map unusable (${why}) -- axe violations will fall back to "general accessibility".\n`);
     return {};
   };
   let raw;
   try { raw = fs.readFileSync(p, "utf8"); } catch (e) { return fail(e.code || e.message); }
   let parsed;
-  try { parsed = JSON.parse(raw); } catch (e) { return fail(`invalid JSON: ${firstLine(e)}`); }
+  // The parser's complaint quotes a few characters of the text. A token cut short is past scrubbing, so with a token set nothing is quoted.
+  try { parsed = JSON.parse(raw); } catch (e) { return fail(AUTH_TOKEN ? "invalid JSON" : `invalid JSON: ${firstLine(e)}`); }
   if (!parsed || typeof parsed !== "object") return fail("top level is not a JSON object");
   const rules = parsed.rules && typeof parsed.rules === "object" ? parsed.rules : parsed;
   const out = {};
@@ -102,7 +120,7 @@ const contractFor = (id) => CONTRACT[id] || "general accessibility (no contract 
 // ---- Run configuration ----------------------------------------------------------------------
 const readOnly = (process.env.UAT_READONLY || "1") !== "0";
 if (process.env.UAT_READONLY && !["0", "1"].includes(process.env.UAT_READONLY)) {
-  process.stderr.write(`uat: UAT_READONLY="${process.env.UAT_READONLY}" is not 0 or 1 -- treating as ${readOnly ? "read-only ON" : "read-only OFF"}\n`);
+  say(`uat: UAT_READONLY="${process.env.UAT_READONLY}" is not 0 or 1 -- treating as ${readOnly ? "read-only ON" : "read-only OFF"}\n`);
 }
 const MAX_ELEMENTS = (() => {
   const v = parseInt(process.env.UAT_MAX_ELEMENTS || "", 10);
@@ -111,16 +129,6 @@ const MAX_ELEMENTS = (() => {
 
 const SETTLE_MS = 400;
 
-// Optional bearer token for a walkthrough of a live, authenticated app.
-// Deliberately environment-only at rest. E01: it is NEVER put into context-wide
-// `extraHTTPHeaders` -- that applies to every request a page makes, so an
-// off-origin image, link, popup or redirect hop would receive it. Instead the
-// request policy (lib/netpolicy.cjs) attaches it per-request, and only for a
-// scheme/host/port in AUTH_ALLOWLIST. E03: Playwright traces DO record request
-// headers, so the driver redacts the token from every artifact -- inside trace
-// ZIPs too -- during finalization (lib/redact.cjs) BEFORE promotion into the
-// output directory; a scrub failure withholds the artifacts (fail closed).
-const AUTH_TOKEN = process.env.UAT_TOKEN || "";
 // The target origin plus any UAT_AUTH_ORIGINS entries. Empty when no token.
 let AUTH_ALLOWLIST = [];
 // E03: all artifacts are written to a hidden staging dir first and only
@@ -145,11 +153,11 @@ const fmtBlocks = (ds) => ds.map((b) => b.kind === "websocket"
 function recordBlock(b) {
   blocked.push(b);
   if (b.kind === "websocket") {
-    process.stderr.write(`uat: READ-ONLY blocked: WebSocket message (${b.bytes} bytes) to ${b.path} -- never forwarded\n`);
+    say(`uat: READ-ONLY blocked: WebSocket message (${b.bytes} bytes) to ${b.path} -- never forwarded\n`);
     return;
   }
   const why = b.reason && !/read-only/.test(b.reason) ? ` [${b.reason}]` : "";
-  process.stderr.write(`uat: READ-ONLY blocked: ${b.method} ${b.path}${why}\n`);
+  say(`uat: READ-ONLY blocked: ${b.method} ${b.path}${why}\n`);
 }
 
 // E01/E02: one context-level policy that (a) aborts non-GET methods in
@@ -179,9 +187,6 @@ function finalize() {
   return stats;
 }
 
-// What a page prints may hold the token, and a token cut short no longer matches it: scrub first, then cut.
-const clip = (text, max) => scrubBuffer(text, AUTH_TOKEN).toString().slice(0, max);
-
 // The single exit point for every run. Finalizes artifacts (fail closed),
 // records the redaction result, and prints the machine-readable report.
 function emit(report, exitCode) {
@@ -190,7 +195,7 @@ function emit(report, exitCode) {
     const stats = finalize();
     if (report) report.redaction = Object.assign({ ok: true }, stats);
   } catch (e) {
-    process.stderr.write(`uat: FINALIZATION FAILED -- artifacts withheld, nothing publishable was produced: ${firstLine(e)}\n`);
+    say(`uat: FINALIZATION FAILED -- artifacts withheld, nothing publishable was produced: ${firstLine(e)}\n`);
     if (report) report.redaction = { ok: false, error: firstLine(e) };
     code = 1;
   }
@@ -373,13 +378,13 @@ async function main() {
   fs.mkdirSync(OUT_DIR, { recursive: true });
   STAGE_DIR = stageDirFor(OUT_DIR);
   fs.mkdirSync(STAGE_DIR, { recursive: true });
-  process.stderr.write(
+  say(
     readOnly
       ? "uat: READ-ONLY MODE ON (UAT_READONLY unset/1) -- every non-GET HTTP method will be blocked, service workers blocked, WebSocket messages dropped\n"
       : "uat: READ-ONLY MODE OFF (UAT_READONLY=0) -- real writes WILL be sent to the target\n",
   );
   if (!AXE_PATH) {
-    process.stderr.write("uat: axe-core (axe.min.js) not found -- accessibility scan will be skipped. Set UAT_NODE_MODULES or run `npm install`.\n");
+    say("uat: axe-core (axe.min.js) not found -- accessibility scan will be skipped. Set UAT_NODE_MODULES or run `npm install`.\n");
   }
   const findings = [];
   const add = (level, where, what, contract) => findings.push({ level, where, what, contract: contract || null });
@@ -433,7 +438,7 @@ async function main() {
   for (const src of brokenImgs) add("problem", "images", `Image failed to load: ${src}`);
 
   screenshots.desktop = await capture(path.join(STAGE_DIR, "desktop.png"), file => page.screenshot({ path: file, fullPage: true }), add);
-  if (screenshots.desktop) process.stderr.write(`uat: loaded, screenshot taken\n`);
+  if (screenshots.desktop) say(`uat: loaded, screenshot taken\n`);
 
   // ---- Real mouse pass over buttons/links ----
   // IMPORTANT, two lessons learned the hard way while building this:
@@ -454,14 +459,14 @@ async function main() {
   where = "interactive elements (mouse)";
   const mouse = trackPass("mouse", (await inventory(page, CLICK_SEL)).filter(e => e.visible), add);
   const N = mouse.limit;
-  process.stderr.write(`uat: mouse pass, ${N} elements\n`);
+  say(`uat: mouse pass, ${N} elements\n`);
   for (let mi = 0; mi < N; mi++) {
     // Re-inventoried fresh every iteration -- see fix #2 above; do not "optimise" this away.
     const fresh = (await inventory(page, CLICK_SEL)).filter((e) => e.visible);
     const el = fresh[mi];
     if (!el) { mouse.skipRest(mi, "the element list changed after a navigation"); break; }
     const label = elementLabel(el);
-    process.stderr.write(`uat: mouse ${mi + 1}/${N} ${label}\n`);
+    say(`uat: mouse ${mi + 1}/${N} ${label}\n`);
     const locator = page.locator(`[data-uat-id="${el.id}"]`);
     // Fix #1: scroll first, then a FRESH box for THIS element's own click.
     const box = await targetBox(locator, label, add);
@@ -515,7 +520,7 @@ async function main() {
     return page.evaluate(() => Array.from(document.forms).map((f, i) => { f.setAttribute("data-uat-form", String(i)); return i; }));
   };
   const forms = await loadForms();
-  process.stderr.write(`uat: forms pass, ${forms.length} forms\n`);
+  say(`uat: forms pass, ${forms.length} forms\n`);
   let left = false;
   for (const fi of forms) {
     const form = page.locator(`[data-uat-form="${fi}"]`);
@@ -595,7 +600,7 @@ async function main() {
 
   // ---- axe-core scan (desktop) ----
   where = "accessibility (desktop)";
-  process.stderr.write(`uat: axe desktop scan\n`);
+  say(`uat: axe desktop scan\n`);
   if (AXE_PATH && await reload(page, url, "accessibility (desktop)", add)) {
     try {
       await page.waitForTimeout(400);
@@ -619,7 +624,7 @@ async function main() {
   traces.desktop = await capture(path.join(STAGE_DIR, "trace-desktop.zip"), file => desktopCtx.tracing.stop({ path: file }), add);
   const desktopVideoPath = await reportVideoPath("desktop", page, add);
   await desktopCtx.close();
-  process.stderr.write(`uat: desktop pass done, starting mobile\n`);
+  say(`uat: desktop pass done, starting mobile\n`);
 
   // ---------------- Mobile/touch pass -----------------------------------------------------------
   where = "interactive elements (touch)";
@@ -638,7 +643,7 @@ async function main() {
     screenshots.mobile = await capture(path.join(STAGE_DIR, "mobile.png"), file => mpage.screenshot({ path: file, fullPage: true }), add);
     touch = trackPass("touch", (await inventory(mpage, CLICK_SEL)).filter(e => e.visible), add);
     const NM = touch.limit;
-    process.stderr.write(`uat: touch pass, ${NM} elements\n`);
+    say(`uat: touch pass, ${NM} elements\n`);
     for (let ti = 0; ti < NM; ti++) {
       // Re-inventoried fresh every iteration for the same reason as the desktop pass above:
       // a real tap on a real link can navigate away, and a stale data-uat-id after that
@@ -647,7 +652,7 @@ async function main() {
       const el = freshM[ti];
       if (!el) { touch.skipRest(ti, "the element list changed after a navigation"); break; }
       const label = elementLabel(el) + " (touch)";
-      process.stderr.write(`uat: touch ${ti + 1}/${NM} ${label}\n`);
+      say(`uat: touch ${ti + 1}/${NM} ${label}\n`);
       const mLocator = mpage.locator(`[data-uat-id="${el.id}"]`);
       // Fix #1 again (mobile): scroll then fresh box, or below-the-fold taps miss and look dead.
       const box = await targetBox(mLocator, label, add);
@@ -684,7 +689,7 @@ async function main() {
         await mpage.waitForTimeout(300);
       }
     }
-    process.stderr.write(`uat: axe mobile scan\n`);
+    say(`uat: axe mobile scan\n`);
     if (AXE_PATH && await reload(mpage, url, "accessibility (mobile)", add)) {
       try {
         await mpage.waitForTimeout(400);
@@ -762,8 +767,8 @@ module.exports = { reload, readAfter, capture, trackPass, isApprovedOrigin, buil
 
 if (require.main === module) {
   main().catch(async (e) => {
-    if (browser) await browser.close().catch((err) => process.stderr.write(`Browser close failed: ${firstLine(err)}\n`));
-    console.error("uat_driver fatal:", e);
+    if (browser) await browser.close().catch((err) => say(`Browser close failed: ${firstLine(err)}\n`));
+    say(`uat_driver fatal: ${util.inspect(e)}\n`);   // as the console prints an error: message, stack, cause
     emit({ ok: false, reason: `fatal: ${e.message}`, findings: [], counts: {} }, 1);
   });
 }

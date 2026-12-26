@@ -35,7 +35,7 @@ test("E03: no part of a long token the page itself prints is in the artifacts or
   const token = CANARY.repeat(14); // longer than any text the driver, Playwright or axe keeps whole
   const app = await startHttpServer((req, res) => {
     res.writeHead(200, { "content-type": "text/html" });
-    res.end(`<h1>Oops</h1><button>${token}</button><img src="data:," title="${token}"><script>console.error("sent ${token}")</script>`);
+    res.end(`<h1>Oops</h1><button>${token}</button><img src="data:," title="${token}"><script>console.error("sent ${token}"); fetch("/${token}", { method: "POST" }).catch(() => {});</script>`);
   });
   const out = outDir("printed");
   const res = await runDriver(`${app.origin}/`, out, { UAT_TOKEN: token });
