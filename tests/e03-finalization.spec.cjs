@@ -42,6 +42,7 @@ test("E03: no part of a long token the page itself prints is in the artifacts or
   app.close();
 
   expect(res.stdout).toContain("Console error: sent [REDACTED]");
+  expect(res.stderr).toContain(`READ-ONLY blocked: POST ${app.origin}/[REDACTED]`);
   expect(res.stdout + res.stderr).not.toContain(CANARY.slice(0, 8));
   expect(scanForToken(out, CANARY.slice(0, 8))).toEqual([]);
 });
