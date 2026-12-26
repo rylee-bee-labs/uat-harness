@@ -175,12 +175,20 @@ test("an unreached Inbox cannot show a missing asker", () => {
   const ev = clean();
   ev.oracle.exercised = false;
   ev.oracle.who_is_waiting.ok = false;
-  ev.desktop.axe = { Inbox: [{ id: "label", impact: "serious", help: "h", nodes: 1, targets: ["x"] }] };
+  // The shape runAxe really writes (lib/journey/probes.cjs).
+  const violation = { id: "label", impact: "serious", help: "Form elements must have labels", count: 1, first: { target: "#x", html: "<input>" }, clause: "form fields need a label" };
+  ev.desktop.axe = { Inbox: [violation] };
   const f = buildFindings(ev);
   assert.ok(!f.cold.some(c => c.id === "who-not-shown"));
   assert.doesNotMatch(JSON.stringify(f.cold), /Inbox/);
   assert.match(f.unknowns.join(" "), /Inbox was never reached/);
   assert.ok(!f.warm.some((w) => w.id === "way-in-is-short"));
+
+  ev.oracle.exercised = true;
+  const what = buildFindings(ev).cold.find(c => c.id === "axe-Inbox").what;
+  assert.match(what, /\(1x, label;/, "the count and the rule");
+  assert.match(what, /First place: #x/);
+  assert.doesNotMatch(what, /undefined/);
 });
 
 test("a missing phone link explains why no tap happened", () => {
