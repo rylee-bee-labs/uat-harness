@@ -45,10 +45,10 @@ function runDriver(extraEnv, prepare) {
 
 const reportLine = (ran) => JSON.parse(ran.stdout.trim().split("\n").pop());
 
-test("an error that names the token never reaches stderr, in the fatal line or the close failure", () => {
+test("an error that names the token is scrubbed in the fatal line and in the close failure", () => {
   const ran = runDriver();
   assert.equal(ran.status, 1);
-  assert.ok(!ran.stderr.includes(TOKEN), `the token is on stderr:\n${ran.stderr}`);
+  assert.ok(!(ran.stdout + ran.stderr).includes(TOKEN), `the token was printed:\n${ran.stdout}${ran.stderr}`);
   assert.match(ran.stderr, /uat_driver fatal: Error: stand-in browser refused \[REDACTED\]/);
   assert.match(ran.stderr, /Browser close failed: stand-in browser would not close for \[REDACTED\]/);
   // The report line, the exit code and the stack are as they were.
@@ -66,7 +66,7 @@ test("an ordinary error still shows its message and its stack", () => {
 test("a configuration error that names the token is scrubbed before it is printed", () => {
   const ran = runDriver({ UAT_AUTH_ORIGINS: `not an origin ${TOKEN}` });
   assert.equal(ran.status, 1);
-  assert.ok(!ran.stderr.includes(TOKEN), `the token is on stderr:\n${ran.stderr}`);
+  assert.ok(!(ran.stdout + ran.stderr).includes(TOKEN), `the token was printed:\n${ran.stdout}${ran.stderr}`);
   assert.match(ran.stderr, /UAT_AUTH_ORIGINS entry is not a valid http\(s\) origin: not an origin \[REDACTED\]/);
 });
 
@@ -77,7 +77,7 @@ test("a contract map the parser complains about is scrubbed before it is printed
     fs.writeFileSync(map, TOKEN);
     const ran = runDriver({ UAT_CONTRACT_MAP: map });
     assert.equal(ran.status, 1);
-    assert.ok(!ran.stderr.includes(TOKEN), `the token is on stderr:\n${ran.stderr}`);
+    assert.ok(!(ran.stdout + ran.stderr).includes(TOKEN), `the token was printed:\n${ran.stdout}${ran.stderr}`);
     assert.match(ran.stderr, /could not be used: invalid JSON: Unexpected token 'u', "\[REDACTED\]" is not valid JSON/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -91,6 +91,6 @@ test("a finalization failure that names the token is scrubbed before it is print
     fs.writeFileSync(path.join(stage, `trace-${TOKEN}.zip`), "this is not a zip");
   });
   assert.equal(ran.status, 1);
-  assert.ok(!ran.stderr.includes(TOKEN), `the token is on stderr:\n${ran.stderr}`);
+  assert.ok(!(ran.stdout + ran.stderr).includes(TOKEN), `the token was printed:\n${ran.stdout}${ran.stderr}`);
   assert.match(ran.stderr, /uat: FINALIZATION FAILED .*cannot open zip trace-\[REDACTED\]\.zip/);
 });
