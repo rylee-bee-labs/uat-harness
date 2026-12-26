@@ -106,8 +106,8 @@ function loadContractMap() {
   let raw;
   try { raw = fs.readFileSync(p, "utf8"); } catch (e) { return fail(e.code || e.message); }
   let parsed;
-  // Scrubbed before it is parsed: the parser's complaint quotes only the first few characters of a long text.
-  try { parsed = JSON.parse(clip(raw, Infinity)); } catch (e) { return fail(`invalid JSON: ${firstLine(e)}`); }
+  // The parser's complaint quotes a few characters of the text. A token cut short is past scrubbing, so with a token set nothing is quoted.
+  try { parsed = JSON.parse(raw); } catch (e) { return fail(AUTH_TOKEN ? "invalid JSON" : `invalid JSON: ${firstLine(e)}`); }
   if (!parsed || typeof parsed !== "object") return fail("top level is not a JSON object");
   const rules = parsed.rules && typeof parsed.rules === "object" ? parsed.rules : parsed;
   const out = {};
