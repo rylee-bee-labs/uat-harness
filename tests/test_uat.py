@@ -21,6 +21,13 @@ class WrapperTests(unittest.TestCase):
             self.assertEqual(uat.run_one("sample", self.out), 1)
         return log.getvalue()
 
+    def run_driver(self, stdout, stderr, returncode=1):
+        proc = subprocess.CompletedProcess([], returncode, stdout=stdout, stderr=stderr)
+        log = StringIO()
+        with patch.object(subprocess, "run", return_value=proc), redirect_stderr(log):
+            self.assertEqual(uat.run_one("sample", self.out), 1)
+        return log.getvalue()
+
     def test_urls_with_one_slug_keep_their_own_folders(self):
         with patch.object(uat, "run_one", return_value=0) as run_one:
             uat.main(["http://h/a?b", "http://h/a/b", "http://h/a-b", "--out", "OUT"])
@@ -43,6 +50,50 @@ class WrapperTests(unittest.TestCase):
         self.assertLess(log.index("last step"), log.index("did not finish"))
         for hint in ("2-3 minutes", "UAT_MAX_ELEMENTS", "UAT_TIMEOUT"):
             self.assertIn(hint, log)
+
+    def test_no_report_scrubs_whole_token_on_stderr(self):
+        token = "test-token-not-real"
+        with patch.dict("os.environ", UAT_TOKEN=token):
+            log = self.run_driver("", f"boom: auth failed with {token}\n")
+        self.assertNotIn(token, log)
+        self.assertIn("driver produced no report -- stderr:\nboom: auth failed with [REDACTED]\n", log)
+
+    def test_no_report_scrubs_token_at_tail_cut(self):
+        token = "test-token-not-real"
+        tail = "x" * 1990
+        with patch.dict("os.environ", UAT_TOKEN=token):
+            log = self.run_driver("", f"old {token}{tail}")
+        self.assertNotIn(token, log)
+        self.assertNotIn("not-real", log)
+        self.assertIn(f"driver produced no report -- stderr:\n[REDACTED]{tail}\n", log)
+
+    def test_no_report_keeps_ordinary_error_verbatim(self):
+        stderr = "boom: browser closed unexpectedly\n"
+        with patch.dict("os.environ", UAT_TOKEN="test-token-not-real"):
+            log = self.run_driver("", stderr)
+        self.assertEqual(log, f"uat: sample: driver produced no report -- stderr:\n{stderr}")
+
+    def test_invalid_json_scrubs_whole_token_on_stderr(self):
+        token = "test-token-not-real"
+        with patch.dict("os.environ", UAT_TOKEN=token):
+            log = self.run_driver("not-json", f"boom: auth failed with {token}\n")
+        self.assertNotIn(token, log)
+        self.assertIn("driver output wasn't valid JSON -- stderr:\nboom: auth failed with [REDACTED]\n", log)
+
+    def test_invalid_json_scrubs_token_at_tail_cut(self):
+        token = "test-token-not-real"
+        tail = "x" * 1990
+        with patch.dict("os.environ", UAT_TOKEN=token):
+            log = self.run_driver("not-json", f"old {token}{tail}")
+        self.assertNotIn(token, log)
+        self.assertNotIn("not-real", log)
+        self.assertIn(f"driver output wasn't valid JSON -- stderr:\n[REDACTED]{tail}\n", log)
+
+    def test_invalid_json_keeps_ordinary_error_verbatim(self):
+        stderr = "boom: browser closed unexpectedly\n"
+        with patch.dict("os.environ", UAT_TOKEN="test-token-not-real"):
+            log = self.run_driver("not-json", stderr)
+        self.assertEqual(log, f"uat: sample: driver output wasn't valid JSON -- stderr:\n{stderr}")
 
     def test_partial_cleanup_reports_remaining_files(self):
         stage = self.out / ".staging"

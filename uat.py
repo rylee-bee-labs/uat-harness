@@ -90,6 +90,12 @@ def scrub(data: bytes, secret: str) -> bytes:
     return BEARER_RE.sub(b"Bearer " + REDACTED, data)
 
 
+def scrubbed_tail(*outputs: str | bytes | None) -> str:
+    parts = [v if isinstance(v, bytes) else v.encode("utf-8", "surrogateescape") for v in outputs if v]
+    # Scrub before cutting so a token at the 2000-char boundary cannot survive in half.
+    return scrub(b"\n".join(parts), os.environ.get("UAT_TOKEN", "")).decode("utf-8", "replace").strip()[-2000:]
+
+
 def redact_artifacts(out_dir: Path, secret: str) -> int:
     """Scrub a bearer credential out of every artifact under out_dir.
 
@@ -201,8 +207,7 @@ def run_one(url: str, out_dir: Path) -> int:
     try:
         proc = subprocess.run([node, str(DRIVER), url, str(out_dir)], capture_output=True, text=True, timeout=timeout_s)
     except subprocess.TimeoutExpired as error:
-        parts = [v if isinstance(v, bytes) else v.encode("utf-8", "surrogateescape") for v in (error.stdout, error.stderr) if v]
-        tail = scrub(b"\n".join(parts), os.environ.get("UAT_TOKEN", "")).decode("utf-8", "replace").rstrip()[-2000:]
+        tail = scrubbed_tail(error.stdout, error.stderr)
         if tail:
             print(tail, file=sys.stderr)
         # E03 fail closed: a killed driver may have left unredacted files in
@@ -241,12 +246,12 @@ def run_one(url: str, out_dir: Path) -> int:
         return 1
     stdout_lines = [ln for ln in proc.stdout.strip().splitlines() if ln.strip()]
     if not stdout_lines:
-        print(f"uat: {url}: driver produced no report -- stderr:\n{proc.stderr.strip()[-2000:]}", file=sys.stderr)
+        print(f"uat: {url}: driver produced no report -- stderr:\n{scrubbed_tail(proc.stderr)}", file=sys.stderr)
         return 1
     try:
         report = json.loads(stdout_lines[-1])
     except json.JSONDecodeError:
-        print(f"uat: {url}: driver output wasn't valid JSON -- stderr:\n{proc.stderr.strip()[-2000:]}", file=sys.stderr)
+        print(f"uat: {url}: driver output wasn't valid JSON -- stderr:\n{scrubbed_tail(proc.stderr)}", file=sys.stderr)
         return 1
 
     # E03 fail closed: if the driver could not redact/finalize, it prints the
