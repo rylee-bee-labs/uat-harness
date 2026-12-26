@@ -16,10 +16,25 @@
 "use strict";
 const fs = require("fs");
 const path = require("path");
+const util = require("util");
 const { buildAuthAllowlist, isApprovedOrigin, decideRequest, normalizeOrigin, safePath } = require("./lib/policy.cjs");
 const { installRequestPolicy, installWebSocketPolicy } = require("./lib/netpolicy.cjs");
 const { finalizeArtifacts, stageDirFor } = require("./lib/artifacts.cjs");
 const { scrubBuffer } = require("./lib/redact.cjs");
+
+// Optional bearer token for a walkthrough of a live, authenticated app.
+// Deliberately environment-only at rest. E01: it is NEVER put into context-wide
+// `extraHTTPHeaders` -- that applies to every request a page makes, so an
+// off-origin image, link, popup or redirect hop would receive it. Instead the
+// request policy (lib/netpolicy.cjs) attaches it per-request, and only for a
+// scheme/host/port in AUTH_ALLOWLIST. E03: Playwright traces DO record request
+// headers, so the driver redacts the token from every artifact -- inside trace
+// ZIPs too -- during finalization (lib/redact.cjs) BEFORE promotion into the
+// output directory; a scrub failure withholds the artifacts (fail closed).
+// Defined up here: what the driver loads at startup can already print an outside error's words.
+const AUTH_TOKEN = process.env.UAT_TOKEN || "";
+// What a page prints may hold the token, and a token cut short no longer matches it: scrub first, then cut.
+const clip = (text, max) => scrubBuffer(text, AUTH_TOKEN).toString().slice(0, max);
 
 // ---- Dependency resolution -------------------------------------------------------------------
 // This repo is standalone: no hardcoded sibling project's node_modules. Resolution order:
@@ -27,11 +42,13 @@ const { scrubBuffer } = require("./lib/redact.cjs");
 //   (b) ./node_modules     — this repo's own install (npm install)
 //   (c) bare require       — whatever node's normal resolution finds from this file upward
 function bail(msg) {
-  console.error(msg);
+  // The reason can quote an outside error or a file's content, so it is scrubbed before it is printed.
+  console.error(clip(msg, Infinity));
   console.log(JSON.stringify({ ok: false, reason: msg, findings: [], counts: {} }));
   process.exit(1);
 }
-const firstLine = (e) => String((e && e.message) || e).split("\n")[0];
+// An outside error's words may name the token too: scrub first, then cut to the first line.
+const firstLine = (e) => clip(String((e && e.message) || e), Infinity).split("\n")[0];
 
 function resolvePlaywright() {
   const tried = [];
@@ -111,16 +128,6 @@ const MAX_ELEMENTS = (() => {
 
 const SETTLE_MS = 400;
 
-// Optional bearer token for a walkthrough of a live, authenticated app.
-// Deliberately environment-only at rest. E01: it is NEVER put into context-wide
-// `extraHTTPHeaders` -- that applies to every request a page makes, so an
-// off-origin image, link, popup or redirect hop would receive it. Instead the
-// request policy (lib/netpolicy.cjs) attaches it per-request, and only for a
-// scheme/host/port in AUTH_ALLOWLIST. E03: Playwright traces DO record request
-// headers, so the driver redacts the token from every artifact -- inside trace
-// ZIPs too -- during finalization (lib/redact.cjs) BEFORE promotion into the
-// output directory; a scrub failure withholds the artifacts (fail closed).
-const AUTH_TOKEN = process.env.UAT_TOKEN || "";
 // The target origin plus any UAT_AUTH_ORIGINS entries. Empty when no token.
 let AUTH_ALLOWLIST = [];
 // E03: all artifacts are written to a hidden staging dir first and only
@@ -178,9 +185,6 @@ function finalize() {
   STAGE_DIR = null;
   return stats;
 }
-
-// What a page prints may hold the token, and a token cut short no longer matches it: scrub first, then cut.
-const clip = (text, max) => scrubBuffer(text, AUTH_TOKEN).toString().slice(0, max);
 
 // The single exit point for every run. Finalizes artifacts (fail closed),
 // records the redaction result, and prints the machine-readable report.
@@ -763,7 +767,8 @@ module.exports = { reload, readAfter, capture, trackPass, isApprovedOrigin, buil
 if (require.main === module) {
   main().catch(async (e) => {
     if (browser) await browser.close().catch((err) => process.stderr.write(`Browser close failed: ${firstLine(err)}\n`));
-    console.error("uat_driver fatal:", e);
+    // Printed as the console would print the error itself (message, stack, cause), with the token scrubbed out.
+    console.error("uat_driver fatal:", clip(util.inspect(e), Infinity));
     emit({ ok: false, reason: `fatal: ${e.message}`, findings: [], counts: {} }, 1);
   });
 }
