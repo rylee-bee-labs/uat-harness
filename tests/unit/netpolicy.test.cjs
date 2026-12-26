@@ -256,3 +256,190 @@ test("journey: uat_journey.cjs hands the fixture rule the navigation flag", () =
     "uat_journey.cjs must pass isNavigation to decideFixtureRequest"
   );
 });
+
+function trackedRoute({
+  url,
+  method = "GET",
+  isNavigation = true,
+  status = 200,
+  location = "",
+  frame = null,
+  fetchError = null,
+  fulfillError = null,
+  disposeError = null,
+} = {}) {
+  const events = [];
+  const fulfilledWith = [];
+  let disposes = 0;
+  const response = {
+    status: () => status,
+    headers: () => (location ? { location } : {}),
+    dispose: async () => {
+      disposes += 1;
+      events.push("dispose");
+      if (disposeError) throw disposeError;
+    },
+  };
+  return {
+    events,
+    fulfilledWith,
+    disposes: () => disposes,
+    request: () => ({
+      url: () => url,
+      method: () => method,
+      isNavigationRequest: () => isNavigation,
+      headers: () => ({}),
+      frame: () => frame,
+    }),
+    continue: async () => { events.push("continue"); },
+    abort: async (reason) => {
+      events.push(`abort:${reason}:start`);
+      await Promise.resolve();
+      events.push(`abort:${reason}:end`);
+    },
+    fetch: async () => {
+      events.push("fetch");
+      if (fetchError) throw fetchError;
+      return response;
+    },
+    fulfill: async (opts) => {
+      fulfilledWith.push(opts);
+      events.push("fulfill:start");
+      await Promise.resolve();
+      events.push("fulfill:end");
+      if (fulfillError) throw fulfillError;
+    },
+  };
+}
+
+test("journey guard: plain fulfil disposes the fetched response once, after fulfil settles", async () => {
+  const context = journeyContext();
+  await installJourneyGuard(context, { fixtureOrigin: O, decide: () => ({ action: "continue" }) });
+
+  const route = trackedRoute({ url: `${O}/page`, status: 200 });
+  await context.routes[0].handler(route);
+
+  assert.equal(route.disposes(), 1);
+  assert.ok(route.fulfilledWith[0].response);
+  assert.deepEqual(route.events, ["fetch", "fulfill:start", "fulfill:end", "dispose"]);
+});
+
+test("journey guard: refused redirect hop disposes the fetched response once, after abort settles", async () => {
+  const context = journeyContext();
+  const blocked = [];
+  await installJourneyGuard(context, {
+    fixtureOrigin: O,
+    onBlock: (b) => blocked.push(b),
+    decide: ({ url }) => (url === `${O}/start` ? { action: "continue" } : { action: "abort", reason: "off fixture" }),
+  });
+
+  const route = trackedRoute({ url: `${O}/start`, status: 302, location: "http://evil.test/away" });
+  const popup = fakePage({ opener: {}, closed: () => route.events.push("popup:close") });
+  route.request = () => ({
+    url: () => `${O}/start`,
+    method: () => "GET",
+    isNavigationRequest: () => true,
+    headers: () => ({}),
+    frame: () => ({ page: () => popup }),
+  });
+  await context.routes[0].handler(route);
+
+  assert.equal(route.disposes(), 1);
+  assert.equal(blocked.length, 1);
+  assert.deepEqual(route.events, ["fetch", "abort:aborted:start", "abort:aborted:end", "popup:close", "dispose"]);
+});
+
+test("journey guard: attached page redirect disposes the fetched response once, after fulfil settles", async () => {
+  const context = journeyContext();
+  const policy = await installJourneyGuard(context, { fixtureOrigin: O, decide: () => ({ action: "continue" }) });
+  const page = fakePage();
+  await policy.attachPage(page);
+
+  const route = trackedRoute({ url: `${O}/start`, status: 302, location: `${O}/next`, frame: { page: () => page } });
+  await context.routes[0].handler(route);
+
+  assert.equal(route.disposes(), 1);
+  assert.ok(route.fulfilledWith[0].response);
+  assert.deepEqual(route.events, ["fetch", "fulfill:start", "fulfill:end", "dispose"]);
+});
+
+test("journey guard: twenty-hop limit disposes every fetched response once, after abort settles", async () => {
+  const context = journeyContext();
+  await installJourneyGuard(context, { fixtureOrigin: O, decide: () => ({ action: "continue" }) });
+  const frame = { page: () => ({}) };
+
+  for (let i = 0; i < 20; i++) {
+    const hop = trackedRoute({ url: `${O}/round`, status: 302, location: "/round", frame });
+    await context.routes[0].handler(hop);
+    assert.equal(hop.disposes(), 1);
+    assert.deepEqual(hop.events, ["fetch", "fulfill:start", "fulfill:end", "dispose"]);
+  }
+
+  const stopped = trackedRoute({ url: `${O}/round`, status: 302, location: "/round", frame });
+  await context.routes[0].handler(stopped);
+
+  assert.equal(stopped.disposes(), 1);
+  assert.deepEqual(stopped.events, ["fetch", "abort:failed:start", "abort:failed:end", "dispose"]);
+});
+
+test("journey guard: refresh redirect disposes the fetched response once, after fulfil settles", async () => {
+  const context = journeyContext();
+  await installJourneyGuard(context, { fixtureOrigin: O, decide: () => ({ action: "continue" }) });
+
+  const route = trackedRoute({ url: `${O}/start`, status: 302, location: `${O}/next`, frame: { page: () => ({}) } });
+  await context.routes[0].handler(route);
+
+  assert.equal(route.disposes(), 1);
+  assert.equal(route.fulfilledWith[0].headers.refresh, `0;url=${O}/next`);
+  assert.deepEqual(route.events, ["fetch", "fulfill:start", "fulfill:end", "dispose"]);
+});
+
+test("journey guard: error while handling fetched response disposes it once and aborts", async () => {
+  const context = journeyContext();
+  await installJourneyGuard(context, {
+    fixtureOrigin: O,
+    decide: ({ url }) => {
+      if (url === `${O}/start`) return { action: "continue" };
+      throw new Error("boom");
+    },
+  });
+
+  const route = trackedRoute({ url: `${O}/start`, status: 302, location: `${O}/next` });
+  await context.routes[0].handler(route);
+
+  assert.equal(route.disposes(), 1);
+  assert.deepEqual(route.events, ["fetch", "dispose", "abort:failed:start", "abort:failed:end"]);
+});
+
+test("journey guard: fetch failure has nothing to dispose and aborts", async () => {
+  const context = journeyContext();
+  await installJourneyGuard(context, { fixtureOrigin: O, decide: () => ({ action: "continue" }) });
+
+  const route = trackedRoute({ url: `${O}/page`, fetchError: new Error("fetch failed") });
+  await context.routes[0].handler(route);
+
+  assert.equal(route.disposes(), 0);
+  assert.deepEqual(route.events, ["fetch", "abort:failed:start", "abort:failed:end"]);
+});
+
+test("journey guard: fulfil rejection disposes the fetched response once, then aborts", async () => {
+  const context = journeyContext();
+  await installJourneyGuard(context, { fixtureOrigin: O, decide: () => ({ action: "continue" }) });
+
+  const route = trackedRoute({ url: `${O}/page`, status: 200, fulfillError: new Error("fulfill failed") });
+  await context.routes[0].handler(route);
+
+  assert.equal(route.disposes(), 1);
+  assert.deepEqual(route.events, ["fetch", "fulfill:start", "fulfill:end", "dispose", "abort:failed:start", "abort:failed:end"]);
+});
+
+test("journey guard: dispose rejection does not turn a good answer into an abort", async () => {
+  const context = journeyContext();
+  await installJourneyGuard(context, { fixtureOrigin: O, decide: () => ({ action: "continue" }) });
+
+  const route = trackedRoute({ url: `${O}/page`, status: 200, disposeError: new Error("dispose failed") });
+  await context.routes[0].handler(route);
+
+  assert.equal(route.disposes(), 1);
+  assert.deepEqual(route.events, ["fetch", "fulfill:start", "fulfill:end", "dispose"]);
+});
