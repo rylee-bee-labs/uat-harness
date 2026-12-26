@@ -62,9 +62,16 @@ test("a case nobody could exercise is UNKNOWN, not PASS or FAIL", () => {
 });
 
 test("a report on a page nobody reached does not judge that page", () => {
+  const gotThere = (md) => {
+    const section = md.split("## Did I get there?")[1];
+    assert.ok(section !== undefined, "the report has no 'Did I get there?' section");
+    return section.split("\n## ")[0];
+  };
+  assert.match(gotThere(renderReport(run())), /NOT found|Seen: none/, "the words this test looks for belong to this section");
+
   const r = run();
   r.evidence.oracle.exercised = false;
-  assert.doesNotMatch(renderReport(r), /NOT found|Seen: none/);
+  assert.doesNotMatch(gotThere(renderReport(r)), /NOT found|Seen: none/);
 });
 
 test("the report renders all three verdicts", () => {
