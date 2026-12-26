@@ -70,15 +70,18 @@ test("a configuration error that names the token is scrubbed before it is printe
   assert.match(ran.stderr, /UAT_AUTH_ORIGINS entry is not a valid http\(s\) origin: not an origin \[REDACTED\]/);
 });
 
-test("a contract map the parser complains about is scrubbed before it is printed", () => {
+test("a contract map the parser complains about is scrubbed before the parser can cut the token short", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "uat-stderr-map-"));
   try {
     const map = path.join(dir, "map.json");
-    fs.writeFileSync(map, TOKEN);
-    const ran = runDriver({ UAT_CONTRACT_MAP: map });
-    assert.equal(ran.status, 1);
-    assert.ok(!(ran.stdout + ran.stderr).includes(TOKEN), `the token was printed:\n${ran.stdout}${ran.stderr}`);
-    assert.match(ran.stderr, /could not be used: invalid JSON: Unexpected token 'u', "\[REDACTED\]" is not valid JSON/);
+    // The parser quotes a short text whole, and only the first ten characters of a long one.
+    for (const token of [TOKEN, TOKEN.repeat(5)]) {
+      fs.writeFileSync(map, token);
+      const ran = runDriver({ UAT_TOKEN: token, UAT_CONTRACT_MAP: map });
+      assert.equal(ran.status, 1);
+      assert.ok(!(ran.stdout + ran.stderr).includes(TOKEN.slice(0, 5)), `part of the token was printed:\n${ran.stdout}${ran.stderr}`);
+      assert.match(ran.stderr, /could not be used: invalid JSON: Unexpected token 'R', "\[REDACTED\]" is not valid JSON/);
+    }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

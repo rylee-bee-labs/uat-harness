@@ -106,7 +106,8 @@ function loadContractMap() {
   let raw;
   try { raw = fs.readFileSync(p, "utf8"); } catch (e) { return fail(e.code || e.message); }
   let parsed;
-  try { parsed = JSON.parse(raw); } catch (e) { return fail(`invalid JSON: ${firstLine(e)}`); }
+  // Scrubbed before it is parsed: the parser's complaint quotes only the first few characters of a long text.
+  try { parsed = JSON.parse(clip(raw, Infinity)); } catch (e) { return fail(`invalid JSON: ${firstLine(e)}`); }
   if (!parsed || typeof parsed !== "object") return fail("top level is not a JSON object");
   const rules = parsed.rules && typeof parsed.rules === "object" ? parsed.rules : parsed;
   const out = {};
