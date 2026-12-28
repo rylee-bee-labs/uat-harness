@@ -15,7 +15,7 @@ Full inventory is the next section.
 - `lib/redact.cjs`, `lib/artifacts.cjs`: in-driver redaction (plain files + ZIP entries) and
   hidden-staging finalization, both fail closed.
 - `uat.py`: thin wrapper. Withholds incomplete staging, re-scans as defence in depth.
-- `tests/`: browser-free unit tests; E01/E02/E03 Playwright fixtures (canary tokens only); J01/J02 journey-mode fixtures.
+- `tests/`: browser-free unit tests; E01/E02/E03 Playwright fixtures (canary tokens only); J01/J02/J03 journey-mode fixtures.
 - `uat_journey.cjs`, `lib/journey/`, `journeys/<product>/`: journey mode (Phase 1): a scripted newcomer
   walks a LOCAL fixture, look-only, and writes a plain-language report. Any journey change.
 - `contracts/`, `contract-map.json`: templates, and the map from axe rules to contract clauses. Docs only.
@@ -71,7 +71,10 @@ Full inventory is the next section.
 | `lib/redact.cjs` | In-driver artifact redaction (plain files + ZIP entries), fail closed | when changing redaction |
 | `lib/artifacts.cjs` | Hidden staging + redact-then-promote finalization | when changing artifact flow |
 | `uat.py` | Thin wrapper: runs the driver, withholds incomplete staging, re-scans as defence in depth, prints summary | yes |
-| `uat_journey.cjs` | Journey mode CLI: start fixture, guard self-test, scripted keyboard newcomer, phone glance, oracle, report, finalize | yes, for any journey change |
+| `uat_journey.cjs` | Journey mode CLI: start fixture, choose look or a scripted keyboard newcomer, phone glance, oracle, report, finalize | yes, for any journey change |
+| `lib/journey/browser.cjs` | Shared context, read-only guard and guard self-test | when changing either journey walk |
+| `lib/journey/look.cjs`, `look-probe.cjs`, `look-report.cjs` | Local run and promise walk, browser measurements, comparison and public report | when changing look |
+| `tests/unit/look.test.cjs`, `tests/j03-look.spec.cjs`, `tests/fixtures/look/index.html` | Comparison, privacy and one change at a time on a made-up page | when changing look |
 | `lib/journey/*.cjs` | `fixture-server` (loopback app + canned API), `probes` (page measures, axe), `newcomer` (look-only press rules), `findings` (warm/cold, pure), `report` (pure + public-safety check), `source-refs` (file:line) | when changing one piece |
 | `opening_night.cjs`, `lib/opening-night/*.cjs` | Opening Night: asks a frozen list of questions about one build with testers that exist, and writes one record and a draft receipt. `record` (pure: which answer counts for which question), `readers` (what a runner wrote, as answers), `receipt` (the page), `build` (which files the answer is about; a game repo's own runner borrows it) | to read a new runner, or change what counts as an answer |
 | `journeys/<product>/` | A journey (`<id>.json`), its seed data (`fixture-data.cjs`), curated hard words (`jargon.json`) and what Opening Night asks (`<id>.request.json`) | to add or change a journey |
@@ -80,7 +83,7 @@ Full inventory is the next section.
 | `contracts/{personas,journeys,acceptance}/` | Templates + one example each | docs work only |
 | `package.json` | Scripts `uat`, `check`, `test:unit`, `test:browser`, `test`; deps | rarely |
 | `tests/unit/*.test.cjs` | Browser-free unit tests for the policy, netpolicy, redaction, artifact and `lib/journey/` modules (all but `probes.cjs`), the game-deck library seam, and the shape of `docs/offer-receipt.md` | when changing those decisions |
-| `tests/*.spec.cjs` | Playwright acceptance fixtures: E01/E02/E03 (canary tokens only), J01 (a journey run), J02 (ways a page might escape the fixture) and `forms.spec.cjs` (the driver's forms pass) | when changing the guarantees |
+| `tests/*.spec.cjs` | Playwright acceptance fixtures: E01/E02/E03 (canary tokens only), J01 (a journey run), J02 (ways a page might escape the fixture), J03 (look) and `forms.spec.cjs` (the driver's forms pass) | when changing the guarantees |
 | `.github/workflows/ci.yml` | CI: unit tests + Playwright fixtures on chromium | when changing what CI proves |
 | `README.md` | Short human entry point: what this is, is it running, how to run it, where to read more | keep in sync with behaviour |
 | `uat-out/`, `runs/`, `playwright-report/` | Run output (gitignored): screenshots, traces, videos, reports | to review a run; never commit |
@@ -94,7 +97,7 @@ test skips silently.
 | --- | --- | --- |
 | `npm run check` | `package.json` | `node --check` on the driver, the two journey commands and every `.cjs` under `lib/` and `journeys/`: syntax only, **not** the tests |
 | `npm run test:unit` | `package.json` | `node --test tests/unit/*.test.cjs`: browser-free tests |
-| `npm run test:browser` | `package.json` | `playwright test`: E01/E02/E03 and J01/J02 fixtures (chromium) |
+| `npm run test:browser` | `package.json` | `playwright test`: E01/E02/E03 and J01/J02/J03 fixtures (chromium) |
 | `npm test` | `package.json` | unit tests then browser fixtures |
 | `npm run journey -- JOURNEY.json --dist DIR [--src DIR] [--out DIR]` | `package.json` | journey mode, see below |
 | `node opening_night.cjs REQUEST.json --build DIR --label TEXT --out DIR [--attempts N]` | `opening_night.cjs` | one record (`record.json`) and one draft receipt (`receipt.md`); exit 0 says the record was written, not that the build passed. A question nobody answered stays on the page as NOT RUN |
@@ -170,6 +173,27 @@ built yet:
 
 The deck and oracle live under `journeys/project-home/` until they move to the product's `uat/` in a separate PR
 there.
+
+## Look
+
+```sh
+node uat_journey.cjs look FOLDER [--out DIR] [--data ROUTES.json] [--path PAGE] [--state NAME] [--main "TEXT"] [--promise FILE.json] [--against OLD_OUT_DIR]
+```
+
+Give a built folder with `index.html`. The same guarded local fixture serves the front page or
+`--path`. Supply made-up responses like `{"/api/books":[]}` with `--data`. Use a public label
+for `--state`. It describes the run without changing the page. Both sizes ask for reduced motion.
+`--main` counts Tab presses to the text. A promise such as
+`[{"see":"Shelf"},{"open":"Checked"},{"see":"Unlisted volumes"},{"back":true}]`
+uses the keyboard. `open` only opens links and disclosures. A plain button could do anything, so it
+needs `{"press":"Start"}`. The guard still stops every write, and the report counts them.
+Each size gets up to 20 steps and 60 seconds.
+
+Read `report.md` and `summary.json` in `runs/look-<time>` or `--out`. Keep `private/` local.
+It holds `evidence.json` (with the names of controls under 24 px), first and full screenshots for both sizes and, with `--against`,
+`words-that-left.md`. Compare with a separate old run. A different state, view, browser major
+version, data or promise makes that comparison UNKNOWN. Blank or unloaded pages exit 2.
+Findings never change the exit code.
 
 ## Environment variables
 

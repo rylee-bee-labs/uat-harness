@@ -18,10 +18,7 @@
 const fs = require("fs");
 const path = require("path");
 const { execFileSync } = require("child_process");
-const { randomUUID } = require("crypto");
-
-const { decideFixtureRequest } = require("./lib/policy.cjs");
-const { installJourneyGuard } = require("./lib/netpolicy.cjs");
+const { journeyBrowser, NotRun } = require("./lib/journey/browser.cjs");
 const { stageDirFor } = require("./lib/artifacts.cjs");
 const { startFixtureServer, verifyIdentity } = require("./lib/journey/fixture-server.cjs");
 const probes = require("./lib/journey/probes.cjs");
@@ -41,8 +38,6 @@ function parseArgs(argv) {
   }
   return a;
 }
-
-class NotRun extends Error {}
 
 function loadPlaywright() {
   for (const id of ["@playwright/test", path.join(__dirname, "node_modules/@playwright/test")]) {
@@ -74,6 +69,7 @@ async function settle(page, cues, { timeout = 8000, afterMs = 700 } = {}) {
 }
 
 async function main() {
+  if (process.argv[2] === "look") return require("./lib/journey/look.cjs").look(process.argv.slice(3), loadPlaywright().chromium);
   const args = parseArgs(process.argv.slice(2));
   const journeyPath = args._[0];
   const dist = args.dist || process.env.UAT_JOURNEY_DIST;
@@ -121,40 +117,8 @@ async function main() {
     browser = await chromium.launch();
     const engineVersion = browser.version();
 
-    async function newContext(viewport, touch) {
-      const ctx = await browser.newContext({
-        viewport, deviceScaleFactor: 1, serviceWorkers: "block", reducedMotion: journey.persona.reduced_motion === "reduce" ? "reduce" : "no-preference",
-        isMobile: !!touch, hasTouch: !!touch,
-      });
-      const policy = await installJourneyGuard(ctx, {
-        fixtureOrigin: server.origin,
-        onBlock: (b) => blocked.push(b),
-        decide: ({ url, method, isNavigation }) => decideFixtureRequest({ url, method, isNavigation, fixtureOrigin: server.origin, allowWrites: false }),
-      });
-      const page = await ctx.newPage();
-      await policy.attachPage(page);
-      page.on("console", (m) => { if (m.type() === "error") consoleErrors.push(m.text().slice(0, 160)); });
-      page.on("pageerror", (e) => pageErrors.push(String(e.message || e).slice(0, 160)));
-      return { ctx, page };
-    }
-    // Prove the look-only guard is armed in THIS run before anything else happens: a test write and a test
-    // request to another address must both be stopped in the browser. Fail closed if either gets out.
-    async function guardSelfTest(page) {
-      const own = [server.origin, "http://127.0.0.1:9"].map((origin) => `${origin}/uat-guard-canary-${randomUUID()}`);
-      const r = await page.evaluate(async ([post, off]) => {
-        const out = {};
-        try { await fetch(post, { method: "POST", body: "{}" }); out.post = "sent"; } catch (_) { out.post = "blocked"; }
-        try { await fetch(off); out.off = "sent"; } catch (_) { out.off = "blocked"; }
-        return out;
-      }, own);
-      // The test's own two blocks are not the walk's; whatever the page tried meanwhile is, even under a like name.
-      const at = own.map((url) => blocked.findIndex((b) => b.path === url));
-      for (const i of at.filter((i) => i >= 0).sort((a, b) => b - a)) blocked.splice(i, 1);
-      if (r.post !== "blocked" || r.off !== "blocked" || at.includes(-1)) {
-        throw new NotRun("NOT RUN (look-only guard not armed): the browser did not stop a test write. -> next: report this as a harness bug");
-      }
-      ev.guard = { armed: true };
-    }
+    const { newContext, guardSelfTest } = journeyBrowser(browser, server.origin, journey.persona.reduced_motion,
+      { blocked, consoleErrors, pageErrors });
     async function shot(page, name, what) {
       const file = `private/screens/${name}.png`;
       await page.screenshot({ path: path.join(stage, file) });
@@ -169,7 +133,7 @@ async function main() {
     {
       const { ctx, page } = await newContext(D, false);
       await page.goto(`${server.origin}/`, { waitUntil: "domcontentloaded" });
-      await guardSelfTest(page);
+      ev.guard = await guardSelfTest(page);
       await settle(page, stepCues);
       const home = await probes.measure(page);
       await shot(page, "01-home-desktop", "Home (the Hall) on a 1280 by 800 desktop, as first seen");
@@ -232,7 +196,7 @@ async function main() {
     {
       const { ctx, page } = await newContext(journey.persona.phone, true);
       await page.goto(`${server.origin}/`, { waitUntil: "domcontentloaded" });
-      await guardSelfTest(page);
+      ev.guard = await guardSelfTest(page);
       await settle(page, stepCues);
       const home = await probes.measure(page);
       const link = page.getByRole("link", { name: /waiting for you/i }).first();

@@ -244,16 +244,14 @@ test("journey guard: a top-level inline document is refused when the rule is tol
   assert.equal(blocked.length, 1, "the refusal is recorded");
 });
 
-// uat_journey.cjs cannot be imported (it runs its journey on load), so its own hook is pinned by its text.
-// The whitespace is stripped first, so reformatting the file cannot break this check; the guard's side of the
-// contract is proved for real above.
-test("journey: uat_journey.cjs hands the fixture rule the navigation flag", () => {
+// Both journey commands use this hook. The guard's side of the contract is exercised above.
+test("journey: browser.cjs hands the fixture rule the navigation flag", () => {
   const fs = require("fs");
   const path = require("path");
-  const src = fs.readFileSync(path.resolve(__dirname, "..", "..", "uat_journey.cjs"), "utf8").replace(/\s+/g, "");
+  const src = fs.readFileSync(path.resolve(__dirname, "..", "..", "lib", "journey", "browser.cjs"), "utf8").replace(/\s+/g, "");
   assert.ok(
     src.includes("decide:({url,method,isNavigation})=>decideFixtureRequest({url,method,isNavigation,"),
-    "uat_journey.cjs must pass isNavigation to decideFixtureRequest"
+    "browser.cjs must pass isNavigation to decideFixtureRequest"
   );
 });
 
