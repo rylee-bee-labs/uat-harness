@@ -185,7 +185,9 @@ Give a built folder with `index.html`. The same guarded local fixture serves the
 for `--state`. It describes the run without changing the page. Both sizes ask for reduced motion.
 `--main` counts Tab presses to the text. A promise such as
 `[{"see":"Shelf"},{"open":"Checked"},{"see":"Unlisted volumes"},{"back":true}]`
-uses the keyboard and only opens links and disclosures. Each size gets up to 20 steps and 60 seconds.
+uses the keyboard. `open` only opens links and disclosures. A plain button could do anything, so it
+needs `{"press":"Start"}`. The guard still stops every write, and the report counts them.
+Each size gets up to 20 steps and 60 seconds.
 
 Read `report.md` and `summary.json` in `runs/look-<time>` or `--out`. Keep `private/` local.
 It holds `evidence.json`, first and full screenshots for both sizes and, with `--against`,

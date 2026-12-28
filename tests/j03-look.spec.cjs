@@ -118,10 +118,40 @@ test("J03: the promise uses local data, follows a link, goes back and refuses an
   const summary = JSON.parse(original);
   expect(summary.state).toBe("clear");
   for (const s of Object.values(summary.sizes)) {
-    expect(s.promise).toMatchObject({ status: "BROKEN", step: 6, kind: "open", opened: 1, scrolled: 2 });
+    expect(s.promise).toMatchObject({ status: "NOT MEASURED", step: 6, kind: "open", opened: 1, scrolled: 2 });
   }
   expect((await run(process.execPath, [...args, "--against", out])).status).toBe(2);
   expect(fs.readFileSync(path.join(out, "summary.json"), "utf8")).toBe(original);
+});
+
+test("J03: a press step uses a plain button on the local copy and counts the write it tried", async ({}, info) => {
+  const dist = info.outputPath("build"), steps = info.outputPath("walk.json"), out = info.outputPath("result");
+  fs.mkdirSync(dist, { recursive: true });
+  fs.writeFileSync(path.join(dist, "index.html"), '<meta name="viewport" content="width=device-width"><button>Tidy up</button><p>Books</p>' +
+    '<script>document.querySelector("button").onclick=()=>{fetch("/api/tidy",{method:"POST"}).catch(()=>{});document.querySelector("p").textContent="Shelves"}</script>');
+  fs.writeFileSync(steps, JSON.stringify([{ see: "Books" }, { press: "Tidy up" }, { see: "Shelves" }]));
+  const res = await run(process.execPath, ["uat_journey.cjs", "look", dist, "--out", out, "--promise", steps]);
+  expect(res.status, res.stderr).toBe(0);
+  for (const s of Object.values(JSON.parse(fs.readFileSync(path.join(out, "summary.json"), "utf8")).sizes)) {
+    expect(s.promise).toEqual({ status: "KEPT", opened: 1, scrolled: 0, stopped: 1 });
+    expect(s.moved).toBe(false);
+  }
+});
+
+test("J03: a page that moves by itself is measured where it stops, or not at all", async ({}, info) => {
+  const dist = info.outputPath("build"), out = info.outputPath("result");
+  fs.mkdirSync(dist, { recursive: true });
+  const look = (...extra) => run(process.execPath, ["uat_journey.cjs", "look", dist, "--out", out, ...extra]);
+  fs.writeFileSync(path.join(dist, "list.html"), "<h1>Three small words</h1>");
+  fs.writeFileSync(path.join(dist, "index.html"), '<p>One</p><script>setTimeout(() => location.replace("/list.html"), 200)</script>');
+  const once = await look();
+  expect(once.status, once.stderr).toBe(0);
+  expect(JSON.parse(fs.readFileSync(path.join(out, "summary.json"), "utf8")).sizes.phone).toMatchObject({ moved: true, words: { page: 3 } });
+  expect(fs.readFileSync(path.join(out, "report.md"), "utf8")).toContain("The page moved to another address by itself.");
+  fs.writeFileSync(path.join(dist, "index.html"), '<p>One</p><script>setTimeout(() => location.replace("/?" + Date.now()), 200)</script>');
+  const forever = await look("--path", "index.html");
+  expect(forever.status, forever.stderr).toBe(2);
+  expect(forever.stderr).toContain("NOT MEASURED. The page kept moving to another address.");
 });
 
 test("J03: clipped text and overlapping pictures use their visible boxes", async ({ page }) => {
