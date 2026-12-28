@@ -24,6 +24,18 @@ test("fixture server: serves the built app, falls back to index.html, binds loop
   } finally { await s.stop(); fs.rmSync(d, { recursive: true, force: true }); }
 });
 
+test("fixture server: a folder's address serves that folder's page, and one with no page falls back", async () => {
+  const d = dist();
+  fs.mkdirSync(path.join(d, "films")); fs.mkdirSync(path.join(d, "art"));
+  fs.writeFileSync(path.join(d, "films", "index.html"), "<h1>Films</h1>");
+  const s = await startFixtureServer({ distDir: d, routes: {}, fixtureId: "demo" });
+  try {
+    assert.match(await (await fetch(`${s.origin}/films/`)).text(), /Films/);
+    assert.match(await (await fetch(`${s.origin}/art/`)).text(), /Demo/);
+    assert.deepEqual(s.requests.map((r) => r.spa), [false, true]);
+  } finally { await s.stop(); fs.rmSync(d, { recursive: true, force: true }); }
+});
+
 test("fixture server: answers canned api routes, records unknown calls as 404", async () => {
   const d = dist();
   const s = await startFixtureServer({ distDir: d, routes: { "/api/home": { n: 2 } }, fixtureId: "demo" });
