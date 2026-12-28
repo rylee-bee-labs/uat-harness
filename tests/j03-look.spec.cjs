@@ -97,3 +97,40 @@ test("J03: a blank page and an address leave no results", async ({}, info) => {
     if (fs.existsSync(out)) expect(fs.readdirSync(out)).toEqual([]);
   }
 });
+
+test("J03: the promise uses local data, follows a link, goes back and refuses an action", async ({}, info) => {
+  const steps = info.outputPath("walk.json");
+  const data = info.outputPath("data.json");
+  const dist = info.outputPath("build");
+  const out = info.outputPath("result");
+  fs.mkdirSync(dist, { recursive: true });
+  fs.writeFileSync(data, JSON.stringify({ "/api/list": { title: "Fiction" } }));
+  fs.writeFileSync(path.join(dist, "index.html"), "<h1>Second page</h1>");
+  fs.writeFileSync(path.join(dist, "list.html"), '<meta name="viewport" content="width=device-width"><span id="label">Browse</span><a href="/" aria-labelledby="label">*</a>' +
+    '<button>Remove</button><h1 style="margin-top:1200px"></h1>' +
+    '<script>fetch("/api/list").then(r=>r.json()).then(data=>document.querySelector("h1").textContent=data.title)</script>');
+  fs.writeFileSync(steps, JSON.stringify([{ see: "Fiction" }, { open: "Browse" }, { see: "Second page" },
+    { back: true }, { see: "Fiction" }, { open: "Remove" }, { see: "Never reached" }]));
+  const args = ["uat_journey.cjs", "look", dist, "--path", "list.html", "--data", data, "--state", "clear", "--out", out, "--promise", steps];
+  const runLook = await run(process.execPath, args);
+  expect(runLook.status, runLook.stderr).toBe(0);
+  const original = fs.readFileSync(path.join(out, "summary.json"), "utf8");
+  const summary = JSON.parse(original);
+  expect(summary.state).toBe("clear");
+  for (const s of Object.values(summary.sizes)) {
+    expect(s.promise).toMatchObject({ status: "BROKEN", step: 6, kind: "open", opened: 1, scrolled: 2 });
+  }
+  expect((await run(process.execPath, [...args, "--against", out])).status).toBe(2);
+  expect(fs.readFileSync(path.join(out, "summary.json"), "utf8")).toBe(original);
+});
+
+test("J03: clipped text and overlapping pictures use their visible boxes", async ({ page }) => {
+  await page.setViewportSize({ width: 200, height: 200 });
+  await page.setContent('<style>body {margin:0} canvas {position:absolute;top:0;left:0;width:100px;height:100px}</style>' +
+    '<div style="overflow:hidden;height:20px;line-height:20px">Shown<br>Clipped</div><canvas></canvas><canvas></canvas>');
+  const { facts } = (await measure(page, { look: true })).look;
+  expect(facts.words).toEqual({ first: 1, page: 1, behind: 0 });
+  expect(facts.pictures).toEqual({ count: 2, share: 0.25 });
+  expect(facts.lines.longest).toBe("unknown");
+  expect(facts.reasons.lines).toBeTruthy();
+});
