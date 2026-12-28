@@ -161,10 +161,10 @@ test("J03: a page that could not finish loading says so first", async ({}, info)
   fs.writeFileSync(path.join(dist, "fill.mjs"), 'document.querySelector("h1").textContent = "Three small books"');
   const whole = await look('<script type="module" src="./fill.mjs"></script>');
   expect(whole.phone).toMatchObject({ loading: { missing: 0, errors: 0 }, words: { page: 3 } });
-  const half = await look('<img alt="" src="/ladder.png"><script>fetch("/api/ladder"); fetch("/api/ladder"); throw new Error("no paint")</script>');
-  expect(half.phone.loading).toEqual({ missing: 2, errors: 1 });
-  expect(half.report).toMatch(/## Look at\n\n- phone 2 requests this copy could not answer/);
-  expect(half.text.missing.sort()).toEqual(["/api/ladder", "/ladder.png"]);
+  const half = await look('<img alt="" src="/ladder.png"><script>fetch("/api/ladder"); fetch("/api/ladder"); fetch("/ladder"); throw new Error("Failed to load resource: no paint")</script>');
+  expect(half.phone.loading).toEqual({ missing: 3, errors: 1 });
+  expect(half.report).toMatch(/## Look at\n\n- phone 3 requests this copy could not answer/);
+  expect(half.text.missing.sort()).toEqual(["/api/ladder", "/ladder", "/ladder.png"]);
   expect(half.text.errors).toEqual([expect.stringContaining("no paint")]);
 });
 
