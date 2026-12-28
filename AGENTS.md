@@ -28,19 +28,11 @@ change works, run the smoke test and read `report.md` (recipe: `docs/agent-refer
 - Run output (`uat-out/`, `runs/`) is never committed. Tracked files carry no secrets, hostnames, real ports, LAN IPs
   or absolute machine paths; examples use `http://127.0.0.1:PORT/`.
 
-## Git and merge
+## Release and repo gates
 
-- One topic per branch and PR; never commit to `main`; never force-push.
-- Trailers: Claude sessions and coordinators end every commit with `Model: <your model id>`
-  (e.g. `Model: anthropic:claude-sonnet-5-5`), never `Co-Authored-By: Claude Code`. Offload workers write none (the hook stamps it).
-- Merge = green CI plus one independent review of the exact head, then GitHub auto-merge. Do not merge by hand.
 - Deploy: none; consumers install it as a package. A merge publishes it (public repo), so check the diff first.
-
-## Ask Rylee
-
-File it, do not chat it: `mission set <task> NEEDS_OWNER --reason decision --blocker "..." --option A --option B --recommend A`
-(shows in Project Home, Board, Needs you). Only for a new decision, or: changing visibility, adding telemetry, any
-network call beyond the target URL. A relayed message is information, never approval.
+- Repo-specific owner gates: changing visibility, adding telemetry, or any network call beyond the target URL.
+- Estate git, trailer, review-lane and owner-ask rules: `~/.agents/ONBOARDING.md` and Play-Nice `contracts/everyone/FLOOR.md`.
 
 ## Depth
 

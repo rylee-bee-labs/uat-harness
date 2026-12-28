@@ -1,9 +1,18 @@
 {
+  "attribution": {
+    "commit": ""
+  },
   "permissions": {
     "deny": [
-      "Read(node_modules/**)",
       "Read(.env)",
-      "Read(.env.*)"
+      "Read(.env.*)",
+      "Edit(.env)",
+      "Edit(.env.*)",
+      "Write(.env)",
+      "Write(.env.*)",
+      "Read(node_modules/**)",
+      "Read(uat-out/**)",
+      "Read(runs/**)"
     ]
   }
 }
