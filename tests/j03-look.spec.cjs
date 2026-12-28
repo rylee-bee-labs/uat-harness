@@ -146,6 +146,28 @@ test("J03: a press step uses a plain button on the local copy and counts the wri
   }
 });
 
+test("J03: a page that could not finish loading says so first", async ({}, info) => {
+  const dist = info.outputPath("build"), out = info.outputPath("result");
+  fs.mkdirSync(dist, { recursive: true });
+  const look = async (html) => {
+    fs.writeFileSync(path.join(dist, "index.html"), '<meta name="viewport" content="width=device-width"><h1>Shelf</h1>' + html);
+    const res = await run(process.execPath, ["uat_journey.cjs", "look", dist, "--out", out]);
+    expect(res.status, res.stderr).toBe(0);
+    const [report, raw, evidence] = ["report.md", "summary.json", "private/evidence.json"].map(name => fs.readFileSync(path.join(out, name), "utf8"));
+    fs.rmSync(out, { recursive: true });
+    expect(report + raw).not.toMatch(/ladder|paint/);
+    return { report, phone: JSON.parse(raw).sizes.phone, text: JSON.parse(evidence).sizes.phone };
+  };
+  fs.writeFileSync(path.join(dist, "fill.mjs"), 'document.querySelector("h1").textContent = "Three small books"');
+  const whole = await look('<script type="module" src="./fill.mjs"></script>');
+  expect(whole.phone).toMatchObject({ loading: { missing: 0, errors: 0 }, words: { page: 3 } });
+  const half = await look('<img alt="" src="/ladder.png"><script>fetch("/api/ladder"); fetch("/api/ladder"); fetch("/ladder"); throw new Error("Failed to load resource: no paint")</script>');
+  expect(half.phone.loading).toEqual({ missing: 3, errors: 1 });
+  expect(half.report).toMatch(/## Look at\n\n- phone 3 requests this copy could not answer/);
+  expect(half.text.missing.sort()).toEqual(["/api/ladder", "/ladder", "/ladder.png"]);
+  expect(half.text.errors).toEqual([expect.stringContaining("no paint")]);
+});
+
 test("J03: a page that moves by itself is measured where it stops, or not at all", async ({}, info) => {
   const dist = info.outputPath("build"), out = info.outputPath("result");
   fs.mkdirSync(dist, { recursive: true });
