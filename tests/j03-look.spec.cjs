@@ -124,6 +124,14 @@ test("J03: the promise uses local data, follows a link, goes back and refuses an
   expect(fs.readFileSync(path.join(out, "summary.json"), "utf8")).toBe(original);
 });
 
+test("J03: a control that covers its card is as big as the card", async ({ page }) => {
+  await page.setContent('<style>button{all:unset;font:12px/14px sans-serif} .card{position:relative;padding:20px} .card button::after{content:"";position:absolute;inset:0}</style>' +
+    '<div class="card"><button>Open</button></div><button>Tiny</button>');
+  const { facts, text } = (await measure(page, { look: true })).look;
+  expect(facts.controls).toMatchObject({ count: 2, under24: 1 });
+  expect(text.under24).toEqual(["Tiny"]);
+});
+
 test("J03: a press step uses a plain button on the local copy and counts the write it tried", async ({}, info) => {
   const dist = info.outputPath("build"), steps = info.outputPath("walk.json"), out = info.outputPath("result");
   fs.mkdirSync(dist, { recursive: true });

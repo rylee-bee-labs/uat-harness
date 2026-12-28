@@ -190,7 +190,7 @@ needs `{"press":"Start"}`. The guard still stops every write, and the report cou
 Each size gets up to 20 steps and 60 seconds.
 
 Read `report.md` and `summary.json` in `runs/look-<time>` or `--out`. Keep `private/` local.
-It holds `evidence.json`, first and full screenshots for both sizes and, with `--against`,
+It holds `evidence.json` (with the names of controls under 24 px), first and full screenshots for both sizes and, with `--against`,
 `words-that-left.md`. Compare with a separate old run. A different state, view, browser major
 version, data or promise makes that comparison UNKNOWN. Blank or unloaded pages exit 2.
 Findings never change the exit code.
