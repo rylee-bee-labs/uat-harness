@@ -192,7 +192,9 @@ Each size gets up to 20 steps and 60 seconds.
 Read `report.md` and `summary.json` in `runs/look-<time>` or `--out`. Keep `private/` local.
 It holds `evidence.json` (with the names of controls under 24 px), first and full screenshots for both sizes and, with `--against`,
 `words-that-left.md`. Compare with a separate old run. A different state, view, browser major
-version, data or promise makes that comparison UNKNOWN. Blank or unloaded pages exit 2.
+version, data or promise makes that comparison UNKNOWN. When a page asks for something the copy does not have, or a
+script fails, that comes first under Look at: the page may be unfinished, and so may its numbers. The names are in
+`evidence.json`. Blank or unloaded pages exit 2.
 Findings never change the exit code.
 
 ## Environment variables

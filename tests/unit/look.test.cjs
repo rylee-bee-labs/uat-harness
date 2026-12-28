@@ -8,7 +8,7 @@ function summary() {
   return {
     kind: "look", state: "clear", engine: "123.1", data_sha256: "a", promise_sha256: null,
     sizes: { phone: {
-      view: { width: 390, height: 844 }, settled: true, reasons: {}, floor: {}, promise: { status: "NOT RUN" },
+      view: { width: 390, height: 844 }, settled: true, loading: { missing: 0, errors: 0 }, reasons: {}, floor: {}, promise: { status: "NOT RUN" },
       words: { first: 5, page: 8, behind: 1 }, height: 1, inner_scrollers: { count: 0, tallest: 0 },
       sideways: false, motion: 0, ink: 0.1, pictures: { count: 0, share: 0 },
       controls: { count: 1, wordless: 0, unnamed: 0, under24: 0, under44: 0, looks: 1 },
