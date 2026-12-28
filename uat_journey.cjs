@@ -69,6 +69,7 @@ async function settle(page, cues, { timeout = 8000, afterMs = 700 } = {}) {
 }
 
 async function main() {
+  if (process.argv[2] === "look") return require("./lib/journey/look.cjs").look(process.argv.slice(3), loadPlaywright().chromium);
   const args = parseArgs(process.argv.slice(2));
   const journeyPath = args._[0];
   const dist = args.dist || process.env.UAT_JOURNEY_DIST;
