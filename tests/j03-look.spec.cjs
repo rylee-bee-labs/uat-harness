@@ -23,6 +23,15 @@ test("J03: clipping, disclosure bodies, names and hidden words", async ({ page }
   expect(facts.controls).toMatchObject({ count: 2, wordless: 1, unnamed: 0 });
 });
 
+test("J03: tabs that share one panel hide it only while all of them are closed", async ({ page }) => {
+  await page.setContent('<button aria-expanded="true" aria-controls="panel">Cast</button>' +
+    '<button aria-expanded="false" aria-controls="panel">Look</button><p id="panel">Shared words</p>');
+  const words = async () => (await measure(page, { look: true })).look.facts.words;
+  expect(await words()).toMatchObject({ page: 4, behind: 0 });
+  await page.locator("button").first().evaluate(tab => tab.setAttribute("aria-expanded", "false"));
+  expect(await words()).toMatchObject({ page: 2, behind: 2 });
+});
+
 const fs = require("fs");
 const path = require("path");
 const { run } = require("./helpers/run.cjs");
