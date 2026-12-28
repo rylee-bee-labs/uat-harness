@@ -117,3 +117,7 @@ node opening_night.cjs journeys/project-home/quick-glance.request.json --build P
 ```
 
 Read `receipt.md`: a draft of the [offer receipt](docs/offer-receipt.md). It never says a build is good. Details, flags and limits: [`docs/agent-reference.md`](docs/agent-reference.md#journey-mode-phase-1).
+
+Run `node uat_journey.cjs look FOLDER --out runs/first` on a built folder with `index.html`.
+After an edit, run `node uat_journey.cjs look FOLDER --against runs/first` to compare phone and desktop.
+Read `report.md` for the changes. Keep `private/` local. See [look options](docs/agent-reference.md#look).
