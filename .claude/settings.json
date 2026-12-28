@@ -10,9 +10,7 @@
       "Edit(.env.*)",
       "Write(.env)",
       "Write(.env.*)",
-      "Read(node_modules/**)",
-      "Read(uat-out/**)",
-      "Read(runs/**)"
+      "Read(node_modules/**)"
     ]
   }
 }
