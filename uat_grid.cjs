@@ -61,8 +61,8 @@ function inspect({ layout, colour }) {
       if (!visible(el) || el.disabled) continue;
       const { width, height } = el.getBoundingClientRect();
       const side = Math.min(width, height);
-      if (side > 0 && side < 44) under44.push(selector(el));
       if (side > 0 && side < 24) under24.push(selector(el));
+      else if (side > 0 && side < 44) under44.push(selector(el));
     }
     const nodes = document.createTreeWalker(body, NodeFilter.SHOW_TEXT), range = document.createRange();
     for (let n; (n = nodes.nextNode());) {
@@ -79,14 +79,15 @@ function inspect({ layout, colour }) {
         const s = getComputedStyle(p), b = p.getBoundingClientRect();
         short ||= (x && /hidden|clip/.test(s.overflowX) && rects.some(r => r.left < b.left-1 || r.right > b.right+1)) ||
           (y && /hidden|clip/.test(s.overflowY) && rects.some(r => r.top < b.top-1 || r.bottom > b.bottom+1));
-        if (/auto|scroll/.test(s.overflowX + s.overflowY)) ports.push(b);
-        x &&= !/auto|scroll/.test(s.overflowX);
-        y &&= !/auto|scroll/.test(s.overflowY);
+        const wide = /auto|scroll/.test(s.overflowX), tall = /auto|scroll/.test(s.overflowY);
+        if (wide || tall) ports.push({ b, wide, tall });
+        x &&= !wide;
+        y &&= !tall;
       }
       if (short) cut.push(selector(el));
       for (const r of rects) {
         const cx = r.x + r.width / 2, cy = r.y + r.height / 2;
-        if (ports.some(b => cx < b.left || cx > b.right || cy < b.top || cy > b.bottom)) continue;
+        if (ports.some(({ b, wide, tall }) => wide && (cx < b.left || cx > b.right) || tall && (cy < b.top || cy > b.bottom))) continue;
         const top = document.elementFromPoint(cx, cy), sheet = top?.closest("dialog,[role=dialog],[aria-modal=true]");
         // An open dialog is meant to cover the page behind it.
         if (top && !el.contains(top) && !top.contains(el) && (!sheet || sheet.contains(el)) && (bar(el) || !bar(top))) { covered.push(selector(el)); break; }
@@ -191,14 +192,17 @@ function report(rows, total, look, size) {
     if (r.layout?.overflowPx > 0) add("Sideways overflow", "html");
     for (const [key, rule] of Object.entries({ under24: "Target under 24 px", under44: "Target under 44 px",
       under13: "Text under 13 px", cut: "Cut text", covered: "Covered text" })) {
-      for (const s of r.layout?.[key] || []) if (key !== "under44" || !r.layout.under24.includes(s)) add(rule, s);
+      for (const s of r.layout?.[key] || []) add(rule, s);
     }
     for (const leak of r.leaks || []) add("Look leak", leak.selector);
     for (const v of r.axe || []) for (const s of v.selectors) add(v.rule, s, ["critical", "serious"].includes(v.impact) ? 1 : 2);
-    for (const [kind, value] of [["Address", r.address], ["Picture", r.hash]]) {
-      const key = JSON.stringify([kind, value, r.look, r.size]);
-      if (!twins.has(key)) twins.set(key, { kind, r, names: [] });
-      twins.get(key).names.push(r.place);
+    // Two places that are one place, and two looks of one place that nobody could tell apart.
+    for (const [kind, value, group, name] of [["Address", r.address, r.look, r.place],
+      ["Picture", r.hash, r.look, r.place], ["Look", r.hash, r.place, r.look]]) {
+      if (!value) continue;
+      const key = JSON.stringify([kind, value, group, r.size]);
+      if (!twins.has(key)) twins.set(key, { kind, group, size: r.size, names: [] });
+      twins.get(key).names.push(name);
     }
   }
   const lines = ["# Grid", "", total + " cells, " + rows.filter(r => r.reason).length +
@@ -212,8 +216,8 @@ function report(rows, total, look, size) {
     lines.push("| " + [plain(issue.rule), ...counts, example, plain(issue.selector)].join(" | ") + " |");
   }
   const same = ["# Twins", ""];
-  for (const { kind, r, names } of twins.values()) if (names.length > 1)
-    same.push("- " + kind + " (" + r.look + ", " + r.size + ") " + names.join(", "));
+  for (const { kind, group, size, names } of twins.values()) if (names.length > 1)
+    same.push("- " + kind + " (" + group + ", " + size + ") " + names.join(", "));
   fs.writeFileSync("twins.md", same.join("\n") + "\n");
   fs.writeFileSync("summary.md", lines.join("\n") + "\n");
   console.log(lines.join("\n"));

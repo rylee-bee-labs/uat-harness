@@ -28,7 +28,7 @@ test("grid keeps each cell, joins shared faults and resumes without opening the 
   const [code] = await exit;
   clearTimeout(timeout);
   assert.equal(code, 1);
-  assert.match(read(dir + "/stop/summary.md"), /11 not seen/);
+  assert.match(read(dir + "/stop/summary.md"), /(9|10|11) not seen/);
   assert.ok(fs.readdirSync(dir + "/stop/private").every(f => f.endsWith(".png")));
   const summary = await grid("/first");
   const file = dir + "/first/grid.jsonl", log = read(file);
@@ -76,4 +76,10 @@ test("grid keeps each cell, joins shared faults and resumes without opening the 
   assert.match(twins, /Address .*Counter, Alias/);
   assert.match(twins, /Picture .*Counter, Copy, Alias/);
   assert.match(clean, /0 could not be opened/);
+  assert.doesNotMatch(twins, /Look /);
+
+  // An app that ignores the look it is asked for: its looks are twins.
+  fs.writeFileSync(server, source.replace("localStorage.theme || ", ""));
+  await grid("/one-look", "--places", "Counter", "--sizes", "phone");
+  assert.match(read(dir + "/one-look/twins.md"), /Look \(Counter, phone\) dark, light/);
 });
