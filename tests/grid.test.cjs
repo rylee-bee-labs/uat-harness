@@ -18,6 +18,18 @@ test("grid keeps each cell, joins shared faults and resumes without opening the 
     assert.ok(r.stdout.includes(summary.trim()));
     return summary;
   }
+  const child = require("node:child_process").spawn(process.execPath,
+    ["uat_grid.cjs", app, "--run", dir + "/stop", "--jobs", "1"]);
+  const exit = require("node:events").once(child, "exit");
+  const timeout = setTimeout(() => child.kill("SIGKILL"), 15000);
+  while (!fs.existsSync(dir + "/stop/grid.jsonl") && child.exitCode === null && !child.signalCode)
+    await new Promise(resolve => setTimeout(resolve, 20));
+  child.kill("SIGTERM");
+  const [code] = await exit;
+  clearTimeout(timeout);
+  assert.equal(code, 1);
+  assert.match(read(dir + "/stop/summary.md"), /11 not seen/);
+  assert.ok(fs.readdirSync(dir + "/stop/private").every(f => f.endsWith(".png")));
   const summary = await grid("/first");
   const file = dir + "/first/grid.jsonl", log = read(file);
   const rows = log.trim().split("\n").map(JSON.parse);

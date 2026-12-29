@@ -277,10 +277,20 @@ async function main() {
     const row = previous.get(c.key);
     return !row || (row.picture && !fs.existsSync(row.picture));
   });
-  let browser, app, stopped = false, done = cells.length - todo.length;
+  let browser, app, closing, done = cells.length - todo.length;
+  function finish() {
+    return closing ??= (async () => {
+      clearInterval(progress);
+      try { await Promise.all([browser?.close(), app?.stop()]); }
+      finally {
+        const rows = read();
+        report(cells.map(c => rows.get(c.key)).filter(Boolean), cells.length, looks[0].name, sizes[0].name);
+      }
+    })();
+  }
   function interrupt() {
-    stopped = true;
-    browser?.close().catch(() => {});
+    // Closing Chromium can leave a page creation pending. Do not wait for workers on a signal.
+    if (!closing) finish().finally(() => process.exit(1));
   }
   for (const signal of ["SIGINT","SIGTERM","SIGHUP"]) process.on(signal, interrupt);
   const progress = setInterval(() => console.log(done + " done, " + (cells.length - done) + " left"), 15000);
@@ -295,23 +305,20 @@ async function main() {
       const login = { cookies: await first.context().cookies(), storage: await first.evaluate(() => ({ ...localStorage })) };
       await first.context().close();
       async function worker() {
-        while (!stopped && todo.length) {
+        while (!closing && todo.length) {
           const row = await visit(browser, app.origin, login, todo.shift());
-          if (stopped) return;
+          if (closing) return;
           save(file, row, true);
           done++;
         }
       }
       await Promise.all(Array.from({ length: Math.min(jobs, todo.length) }, worker));
     }
-    if (stopped) throw Error("Grid interrupted");
+    if (closing) throw Error("Grid interrupted");
     if (browser || places.some(p => !fs.existsSync("sheets/" + encodeURIComponent(p.name) + ".png")))
       await sheets(browser ??= await chromium.launch(), places, cells, read(), looks.length);
   } finally {
-    clearInterval(progress);
-    await Promise.all([browser?.close(), app?.stop()]);
-    const rows = read();
-    report(cells.map(c => rows.get(c.key)).filter(Boolean), cells.length, looks[0].name, sizes[0].name);
+    await finish();
   }
 }
 main().catch(e => { console.error(e.message); process.exitCode = 1; });
