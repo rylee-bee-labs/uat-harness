@@ -1,0 +1,27 @@
+"use strict";
+const fs = require("node:fs");
+const { UAT_STATE_DIR, UAT_STATE, UAT_PORT, UAT_NONCE } = process.env;
+const file = UAT_STATE_DIR + "/count";
+let count = UAT_STATE === "quiet" ? 0 : 1;
+fs.writeFileSync(file, String(count));
+
+require("node:http").createServer((req, res) => {
+  if (req.url === "/.well-known/uat-fixture") {
+    return res.end(JSON.stringify({ fixture_id: "tiny-counter", nonce: UAT_NONCE }));
+  }
+  if (req.method === "POST" && req.url === "/add") {
+    fs.writeFileSync(file, String(++count));
+    return res.end(String(count));
+  }
+  res.setHeader("Content-Type", "text/html");
+  res.end(`<!doctype html><html lang="en"><meta name="viewport" content="width=device-width">
+    <title>Counter</title><style>body{font:24px system-ui;text-align:center}button{font:inherit;padding:16px}</style>
+    <script>document.documentElement.style.colorScheme = localStorage.theme || "light"</script>
+    <main><h1>Counter</h1><p>${count}</p><button>Add one</button></main>
+    <script>
+      document.querySelector('button').onclick = async () => {
+        const response = await fetch('/add', {method:'POST'});
+        document.querySelector('p').textContent = await response.text();
+      };
+    </script></html>`);
+}).listen(Number(UAT_PORT), "127.0.0.1");
