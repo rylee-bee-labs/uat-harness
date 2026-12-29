@@ -8,9 +8,14 @@ const { spawn, execFile } = require("node:child_process");
 const { parseArgs } = require("node:util");
 const { walks, character } = require("./lib/body/deck.cjs");
 
-const usage = 'Use node uat_swarm.cjs APP --run DIR --player "COMMAND" --name NAME [--walks REGEX] [--tries 3] [--jobs 2] [--minutes 30] [--look NAME] [--size NAME]';
-const active = new Map();
+const usage = 'Use node uat_swarm.cjs APP --run DIR --player "COMMAND" --name NAME [--walks REGEX] [--tries 3] [--jobs 2] [--minutes 30] [--patience 600] [--look NAME] [--size NAME]';
+const active = new Set();
 let stopped = false;
+
+// The player and everything it started.
+function dismiss(child) {
+  try { process.kill(-child.pid); } catch { /* it already left */ }
+}
 
 function body(dir, ...args) {
   return new Promise(resolve => execFile(process.execPath, [path.join(__dirname, "uat_body.cjs"), "--run", dir, ...args],
@@ -33,21 +38,26 @@ async function attempt(app, goal, dir, options) {
   const extra = ["look", "size"].flatMap(key => options[key] ? ["--" + key, options[key]] : []);
   const opened = await body(dir, "open", app, "--walk", goal.id, "--minutes", options.minutes, "--tries-name", path.basename(dir), ...extra);
   if (opened.failed) return opened.text;
-  const child = spawn(options.player, { shell: true, stdio: ["pipe", "pipe", "inherit"] });
+  const child = spawn(options.player, { shell: true, detached: true, stdio: ["pipe", "pipe", "inherit"] });
   child.stdin.on("error", () => {});
-  active.set(dir, child);
+  active.add(child);
   const lines = readline.createInterface({ input: child.stdout })[Symbol.asyncIterator]();
   const ask = async message => {
     child.stdin.write(JSON.stringify(message) + "\n");
+    const late = setTimeout(dismiss, options.patience * 1000, child);
     const { value } = await lines.next();
-    try { return JSON.parse(value); } catch { return null; }
+    clearTimeout(late);
+    try {
+      const said = JSON.parse(value);
+      return said instanceof Object && !Array.isArray(said) ? said : null;
+    } catch { return null; }
   };
   const { text: you, hands } = character(goal.persona);
   let turn = { goal: goal.text, you, hands, ...view(opened) }, refusals = 0;
   try {
     while (!has(dir, "result.json")) {
-      const move = await ask(turn);
-      if (!move || stopped || refusals > 5) {
+      const move = refusals > 5 ? null : await ask(turn);
+      if (!move || stopped) {
         await body(dir, "giveup", "The player stopped answering.");
         return "the player stopped answering";
       }
@@ -57,10 +67,12 @@ async function attempt(app, goal, dir, options) {
       refusals = turn.refused ? refusals + 1 : 0;
       fs.appendFileSync(path.join(dir, "moves.jsonl"), JSON.stringify({ ...move, refused: turn.refused }) + "\n", { mode: 0o600 });
     }
-    fs.writeFileSync(path.join(dir, "after.json"), JSON.stringify(await ask({ ended: true })), { mode: 0o600 });
+    const after = await ask({ ended: true });
+    if (!after) return "the player left before looking back";
+    fs.writeFileSync(path.join(dir, "after.json"), JSON.stringify(after), { mode: 0o600 });
   } finally {
-    active.delete(dir);
-    child.stdin.end();
+    active.delete(child);
+    dismiss(child);
   }
 }
 
@@ -93,8 +105,9 @@ function summary(goals, run) {
 async function main() {
   const text = { type: "string" };
   const { values, positionals } = parseArgs({ allowPositionals: true, options: { run: text, player: text, name: text, look: text, size: text,
-    walks: { ...text, default: "." }, tries: { ...text, default: "3" }, jobs: { ...text, default: "2" }, minutes: { ...text, default: "30" } } });
-  if (positionals.length !== 1 || !values.run || !values.player || !/^[\w.-]+$/.test(values.name || "")) throw Error(usage);
+    walks: { ...text, default: "." }, tries: { ...text, default: "3" }, jobs: { ...text, default: "2" }, minutes: { ...text, default: "30" }, patience: { ...text, default: "600" } } });
+  if (positionals.length !== 1 || !values.run || !values.player || !/^[\w-]+$/.test(values.name || "") ||
+    ["tries", "jobs", "minutes", "patience"].some(key => !/^[1-9]\d{0,4}$/.test(values[key]))) throw Error(usage);
   const app = path.resolve(positionals[0]), run = path.resolve(values.run);
   const all = walks(app), wanted = RegExp(values.walks);
   const goals = all.filter(g => wanted.test(g.id) || wanted.test(g.title));
@@ -121,6 +134,6 @@ async function main() {
 
 for (const event of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(event, () => {
   stopped = true;
-  for (const child of active.values()) child.kill();
+  for (const child of active) dismiss(child);
 });
 main().catch(error => { console.error(error.message); process.exitCode = 1; });

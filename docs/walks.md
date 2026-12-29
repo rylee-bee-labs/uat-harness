@@ -59,7 +59,9 @@ try and speaks one JSON object per line. The kit names no provider and holds no 
 
 `see` and `why` are optional and are kept with the move. The player never hears the outcome or the check.
 Use `--walks REGEX` to match an id or title. `--look`, `--size` and `--minutes` work as they do for one walk.
-Six refusals in a row or no answer ends a try without counting it.
+Six refusals in a row, no answer for ten minutes (`--patience SECONDS`) or no last answer ends a try without counting it.
+Check a player's aim on a few known spots first. Some models aim too high on a phone-sized picture and are exact
+when the player shows it at double size and halves the numbers.
 
 Every try has its own folder, `DIR/WALK/NAME-1`, with `moves.jsonl`, `result.json` and `after.json`. Repeat the
 command to finish a stopped run or use another `--name` to add a second kind of player. `DIR/swarm.md` shows how many
