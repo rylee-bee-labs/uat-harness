@@ -1,0 +1,120 @@
+# Walks
+
+A walker reads one goal, opens the latest picture and chooses one action. Keep the deck,
+witness and verdict away from the walker. The reviewer can read them after the attempt.
+
+## Run a walk
+
+Use Node, the installed harness dependencies and headless Chromium on a system with Unix sockets
+and process groups. `APP` is the root of a trusted local checkout. Its start command and oracles
+run as you. The browser can only contact the disposable fixture the harness starts.
+
+```sh
+node uat_body.cjs walks APP
+export UAT_RUN=runs/first
+node uat_body.cjs open APP --walk G1 --size phone --look dark --state full --start / --tries-name t1
+```
+
+Use a new or empty folder for each attempt. You can pass `--run DIR` on each command instead
+of exporting `UAT_RUN`. All the options after `APP` are optional. Omit `--walk` for free exploration.
+The size defaults to the persona's size. Without a look, storage starts empty. The state and start
+path come from the goal unless overridden. `--tries-name` labels this attempt in the result.
+
+Append one verb to `node uat_body.cjs` per command.
+
+| Verb | What happens |
+| --- | --- |
+| `see` or `see --marks` | Look again. Marks number visible controls and label the run assisted. |
+| `tap X Y` or `tap 7` | Tap a picture point or the last picture's mark. A size without touch uses a mouse click. |
+| `hold X Y` or `drag X Y X2 Y2` | Press and hold, or move while pressed. |
+| `scroll down 300` | Scroll down, up, left or right. Omit pixels for a partial screen. |
+| `type "words"` or `key Tab` | Type at the current focus or press a key. |
+| `back` or `go /path` | Use browser history. Direct paths work only in free exploration. |
+| `wait 2` | Wait two seconds. |
+| `note "this label confuses me"` | Keep a remark with the picture you were looking at. |
+| `done "my answer"` or `giveup "why"` | Record one line, verify the attempt and close the app. |
+
+Each look gives a PNG path, whether the screen changed, settling time and remaining steps.
+The top left is (0,0). One picture pixel equals one input point. A keyboard-only walker uses
+keys for scrolling too. A refused command leaves the walk open. The body stops at the persona's
+step or minute limit, or after 15 minutes without a command. Opening and finishing count as steps.
+
+## Add one folder to an app
+
+Use [the counter](../fixtures/tiny-app/uat/) as a working example. Leave production code alone.
+Put the following files under `uat/`.
+
+### settings.json
+
+```json
+{
+  "fixture_id": "project-home-play",
+  "start": ["python3", "uat/serve.py"],
+  "enter": "/.well-known/uat-enter",
+  "states": ["full", "quiet", "rough"],
+  "looks": [{ "name": "dark", "storage": { "ph_theme": "dark" } }],
+  "sizes": [
+    { "name": "phone", "width": 390, "height": 844, "touch": true },
+    { "name": "tablet", "width": 800, "height": 1280, "touch": true },
+    { "name": "desk", "width": 1280, "height": 800 }
+  ],
+  "places": "uat/places.json"
+}
+```
+
+The kit runs the `start` argument list from the app root in its own process group.
+Bind only to 127.0.0.1 on the free port supplied in `UAT_PORT`. Fill the fixture with synthetic
+data for `UAT_STATE` (first listed state by default). Keep mutable data in `UAT_STATE_DIR`,
+an empty scratch folder. Once ready, answer `GET /.well-known/uat-fixture` with a JSON object
+containing `fixture_id` and `nonce`. Echo the exact value of `UAT_NONCE` as the nonce.
+A mismatch or no answer within 90 seconds means NOT RUN. Shutdown sends SIGTERM to the group,
+then SIGKILL after five seconds if needed, and deletes the scratch folder.
+
+The selected look seeds localStorage on this origin before the first page loads. The optional
+`enter` GET path signs in a made-up owner and redirects to `/`. It defaults to `/`.
+The browser then visits the requested start path. In `places.json`, list each reachable page
+once, for example `[{"name":"Home","path":"/","what":"See today's work."}]`.
+
+### decks/*.md
+
+Use plain key and value lines between the fences and a unique ID per goal.
+
+```md
+---
+personas: [phone-first-timer]
+writes: true
+---
+## G1 · Add one
+Increase the counter by one.
+**You'll know it worked when:** the stored count is one higher.
+**Oracle:** count
+**State:** full
+**Persona:** daily-owner
+**Start:** /
+```
+
+Only the paragraph before the first bold line goes to the walker. Write a goal in everyday
+language without selectors or directions. The outcome is required. All other bold lines are
+optional. The first deck persona defaults to `phone-first-timer`. A goal may override it with
+`daily-owner`, `keyboard-only`, `tablet-evening` or `phone-first-timer`.
+Each [persona](../personas/) sets size, hands, steps and minutes. The writes declaration
+describes intent. Only the kit's nonce-checked loopback origin gets write access.
+
+### oracles/NAME
+
+Make this file executable. Both endings run it from the app root while the fixture is alive,
+with `UAT_ORIGIN`, `UAT_STATE_DIR`, `UAT_STATE` and the one-line `UAT_ANSWER`. Check the fixture's
+state independently of the walker's notes. Print exactly one line such as `pass: stored 2`,
+`fail: stored 1` or `unknown: no count available`. Without an oracle, the result is unknown
+and keeps the outcome for a judge. An exhausted budget records which limit ended the attempt.
+
+## Review the private run
+
+Keep the entire run folder local. `private/` holds the PNGs. `steps.jsonl` links pictures and
+records the action, target, accessibility tree, address, errors, failed and refused requests.
+The witness samples pixels for the first change and waits for 400 ms of stillness. A null
+settling time means the screen kept moving. At each address change it records page and screen
+heights, sideways overflow, targets under 24 pixels, possible clipped or covered text and axe
+findings. `result.json` records the verifier, reason, answer, step count, time, backtracks,
+unchanged taps, notes and simulated coverage. Physical devices and real assistive technology
+remain unknown.

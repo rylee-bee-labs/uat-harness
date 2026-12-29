@@ -83,6 +83,24 @@ non-GET HTTP requests, service workers and WebSocket messages. It does **not** s
 `GET` with side effects still runs. Never point it at a production form that emails someone, a live
 payment flow, or anything you cannot afford to be clicked on for real.
 
+## Walk an app like a person
+
+Give a helper a shell and a way to open PNGs. Start with the included counter and a fresh run folder.
+Open each picture before choosing the next verb.
+
+```sh
+export UAT_RUN=runs/counter
+node uat_body.cjs walks fixtures/tiny-app
+node uat_body.cjs open fixtures/tiny-app --walk G1
+node uat_body.cjs see --marks
+node uat_body.cjs tap 1
+node uat_body.cjs done "The counter went from 1 to 2."
+```
+
+The body starts a disposable app, allows writes there and shuts it down after the walk.
+Read `$UAT_RUN/result.json` afterwards. See [Walks](docs/walks.md) for all verbs and the
+`uat/` folder an app supplies.
+
 ## Where to read more
 
 - [`AGENTS.md`](AGENTS.md): the front page for agents.
