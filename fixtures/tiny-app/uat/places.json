@@ -1,1 +1,4 @@
-[{ "name": "Counter", "path": "/", "what": "Count one more." }]
+[
+  { "name": "Counter", "path": "/", "what": "Count one more." },
+  { "name": "Broken", "path": "/broken", "what": "See a server error." }
+]
