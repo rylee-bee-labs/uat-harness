@@ -127,8 +127,8 @@ async function visit(browser, origin, login, cell) {
     let png;
     try {
       await page.goto(address(origin, place.path));
-      if (row.status >= 400) row.reason = "HTTP " + row.status;
       const still = await settle(page);
+      if (row.status >= 400) row.reason = "HTTP " + row.status;
       row.settledMs = still ? await page.evaluate(() => performance.now()) : null;
       if (!page.url().startsWith(origin + "/")) throw Error("Left fixture");
       png = await page.screenshot();
@@ -137,7 +137,7 @@ async function visit(browser, origin, login, cell) {
         await page.evaluate(require("axe-core").source);
         row.axe = await page.evaluate(async () => {
           const { violations } = await axe.run(document, { resultTypes: ["violations"] });
-          return violations.map(v => ({ rule: v.id, count: v.nodes.length,
+          return violations.map(v => ({ rule: v.id, impact: v.impact, count: v.nodes.length,
             selectors: v.nodes.slice(0, 3).map(n => n.target.join(" ")) }));
         });
       }
@@ -178,7 +178,7 @@ function report(rows, total, look, size) {
       for (const s of r.layout?.[key] || []) if (key !== "under44" || !r.layout.under24.includes(s)) add(rule, s);
     }
     for (const leak of r.leaks || []) add("Look leak", leak.selector);
-    for (const v of r.axe || []) for (const s of v.selectors) add(v.rule, s);
+    for (const v of r.axe || []) for (const s of v.selectors) add(v.rule, s, ["critical", "serious"].includes(v.impact) ? 1 : 2);
     for (const [kind, value] of [["Address", r.address], ["Picture", r.hash]]) {
       const key = JSON.stringify([kind, value, r.look, r.size]);
       if (!twins.has(key)) twins.set(key, { kind, r, names: [] });
@@ -264,19 +264,27 @@ async function main() {
     const rows = new Map();
     if (!fs.existsSync(file)) return rows;
     const data = fs.readFileSync(file);
-    const end = data.lastIndexOf(10) + 1;
+    let end = data.lastIndexOf(10) + 1;
     // save appends one newline per completed cell. Only an unfinished tail can be discarded.
-    if (end < data.length) fs.truncateSync(file, end);
+    if (end < data.length) {
+      try { JSON.parse(data.subarray(end)); end = data.length; }
+      catch { fs.truncateSync(file, end); }
+      if (end === data.length) fs.appendFileSync(file, "\n");
+    }
     for (const line of data.subarray(0, end).toString().split("\n").filter(Boolean)) {
       const r = JSON.parse(line);
       rows.set(r.key, r);
     }
     return rows;
   }
-  const previous = read(), todo = cells.filter(c => {
-    const row = previous.get(c.key);
-    return !row || (row.picture && !fs.existsSync(row.picture));
-  });
+  const previous = read();
+  const missing = [...previous.values()].filter(r => r.picture && !fs.existsSync(r.picture));
+  if (missing.length) {
+    for (const r of missing) previous.delete(r.key);
+    fs.writeFileSync(file + ".tmp", [...previous.values()].map(r => JSON.stringify(r) + "\n").join(""));
+    fs.renameSync(file + ".tmp", file);
+  }
+  const todo = cells.filter(c => !previous.has(c.key));
   let browser, app, closing, done = cells.length - todo.length;
   function finish() {
     return closing ??= (async () => {

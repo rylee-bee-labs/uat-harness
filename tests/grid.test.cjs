@@ -54,7 +54,10 @@ test("grid keeps each cell, joins shared faults and resumes without opening the 
   assert.equal(await grid("/first"), summary);
   assert.ok(read(file).startsWith(log.slice(0, split)));
   assert.equal(read(file).trim().split("\n").length, 12);
+  fs.unlinkSync(dir + "/first/" + rows[0].picture);
+  assert.equal(await grid("/first"), summary);
   const resumed = read(file);
+  assert.equal(resumed.trim().split("\n").length, 12);
   fs.writeFileSync(server, "process.exit(1)");
   assert.equal(await grid("/first"), summary);
   assert.equal(read(file), resumed);
