@@ -15,7 +15,7 @@ function show({ message, error }) {
 
 function main() {
   const options = { marks: { type: "boolean" } };
-  for (const key of ["run", "walk", "size", "look", "state", "start", "tries-name"]) options[key] = { type: "string" };
+  for (const key of ["run", "walk", "size", "look", "state", "start", "tries-name", "minutes"]) options[key] = { type: "string" };
   const { values, positionals: [verb, ...args] } = parseArgs({ options, allowPositionals: true });
   if (verb === "walks") {
     for (const g of walks(args[0])) console.log([g.id, g.title, g.persona, g.state].join("\t"));

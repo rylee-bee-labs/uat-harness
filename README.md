@@ -98,6 +98,8 @@ node uat_body.cjs tap 1
 node uat_body.cjs done "The counter went from 1 to 2."
 ```
 
+To send in many players at once, see [Send in many players](docs/walks.md#send-in-many-players).
+
 The body starts a disposable app, allows writes there and shuts it down after the walk.
 Read `$UAT_RUN/result.json` afterwards. See [Walks](docs/walks.md) for all verbs and the
 `uat/` folder an app supplies.

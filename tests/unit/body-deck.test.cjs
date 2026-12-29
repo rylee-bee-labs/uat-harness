@@ -34,6 +34,7 @@ Hidden second task
 
 test("reject incomplete goals and paths in executable names", () => {
   assert.throws(() => parseDeck("## G1 · Title\nDo it"));
+  assert.throws(() => parseDeck("## .. · Title\nDo it\n**You'll know it worked when:** yes"), /Invalid name/);
   assert.throws(() => parseDeck("## G1 · Title\nDo it\n**You'll know it worked when:** yes\n**Oracle:** ../other"));
 });
 

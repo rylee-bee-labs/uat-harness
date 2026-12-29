@@ -16,13 +16,14 @@ test("B01: a walk can write only to its own short-lived fixture", async ({}, inf
   fs.cpSync("fixtures/tiny-app", app, { recursive: true });
   const server = path.join(app, "uat/serve.cjs");
   fs.writeFileSync(server, fs.readFileSync(server, "utf8")
+    .replace('res.setHeader("Content-Type"', 'fs.appendFileSync(UAT_STATE_DIR + "/opened", req.url + " " + req.headers["sec-fetch-dest"] + "\\n");\n  $&')
     .replace("<main>", '<img src="' + other + '"><main>')
     .replace("</main>", '<span id="label">Reminder</span><input aria-labelledby="label"></main>'));
   const deck = path.join(app, "uat/decks/count.md");
   fs.appendFileSync(deck, "\n## G3 · Keys\nTry the keyboard.\n**Persona:** keyboard-only\n**You'll know it worked when:** the page is open and dark.\n**Oracle:** place\n");
   fs.writeFileSync(path.join(app, "uat/oracles/place"), `#!/usr/bin/env node
-const { address, title, storage } = JSON.parse(process.env.UAT_PAGE);
-console.log((address === "/" && title === "Counter" && storage.theme === "dark" ? "pass" : "fail") + ": " + address);
+const { address, title, storage, visited } = JSON.parse(process.env.UAT_PAGE);
+console.log((address === "/" && title === "Counter" && storage.theme === "dark" && visited.join() === "/" ? "pass" : "fail") + ": " + address);
 `, { mode: 0o755 });
   let dir;
   const cmd = (...args) => run(process.execPath, ["uat_body.cjs", ...args], { env: { UAT_RUN: dir } });
@@ -46,8 +47,11 @@ console.log((address === "/" && title === "Counter" && storage.theme === "dark" 
     dir = info.outputPath("explore");
     await ok("open", app, "--size", "desk", "--start", "/start");
     expect((await cmd("go", other)).status).toBe(1);
+    expect((await cmd("back")).stderr).toContain("Back would close the app.");
     expect((await cmd("go", "//" + new URL(other).host)).status).toBe(1);
     await ok("go", "/next");
+    const [state] = fs.readdirSync(path.join(dir, "private")).filter(name => name.startsWith("state-"));
+    expect(read("private/" + state + "/opened")).toBe("/ document\n/start document\n/next document\n");
     await ok("back");
     await ok("see", "--marks");
     await ok("tap", "2");

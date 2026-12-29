@@ -19,6 +19,7 @@ Use a new or empty folder for each attempt. You can pass `--run DIR` on each com
 of exporting `UAT_RUN`. All the options after `APP` are optional. Omit `--walk` for free exploration.
 The size defaults to the persona's size. Without a look, storage starts empty. The state and start
 path come from the goal unless overridden. `--tries-name` labels this attempt in the result.
+`--minutes 30` gives a slow helper more time than the person it plays.
 
 Append one verb to `node uat_body.cjs` per command.
 
@@ -29,7 +30,7 @@ Append one verb to `node uat_body.cjs` per command.
 | `hold X Y` or `drag X Y X2 Y2` | Press and hold, or move while pressed. |
 | `scroll down 300` | Scroll down, up, left or right. Omit pixels for a partial screen. |
 | `type "words"` or `key Tab` | Type at the current focus or press a key. |
-| `back` or `go /path` | Use browser history. Direct paths work only in free exploration. |
+| `back` or `go /path` | Use browser history. Going back past the first page is refused. Direct paths work only in free exploration. |
 | `wait 2` | Wait two seconds. |
 | `note "this label confuses me"` | Keep a remark with the picture you were looking at. |
 | `done "my answer"` or `giveup "why"` | Record one line, verify the attempt and close the app. |
@@ -38,6 +39,34 @@ Each look gives a PNG path, whether the screen changed, settling time and remain
 The top left is (0,0). One picture pixel equals one input point. A keyboard-only walker uses
 keys for scrolling too. A refused command leaves the walk open. The body stops at the persona's
 step or minute limit, or after 15 minutes without a command. Opening and finishing count as steps.
+
+## Send in many players
+
+`uat_swarm.cjs` lets helpers try all the walks and writes down who could do what.
+
+```sh
+node uat_swarm.cjs APP --run runs/swarm --player "python3 my_player.py" --name small --tries 3 --jobs 2
+```
+
+A player is any command that looks at a picture and answers with one move. It starts afresh for each
+try and speaks one JSON object per line. The kit names no provider and holds no key.
+
+| The player hears | It answers |
+| --- | --- |
+| First: `goal`, `you` (the persona), `hands` (how it may act), `picture` (a PNG path) and `text` | `{ "verb": "tap", "args": [195, 85], "see": "...", "why": "..." }` |
+| Then after every move: `picture` and `text`, or `refused` with the reason | The next move. Add `"marks": true` to `see` for numbered controls. |
+| Last: `{ "ended": true }` | Anything it wants to say about the app, as one JSON object |
+
+`see` and `why` are optional and are kept with the move. The player never hears the outcome or the check.
+Use `--walks REGEX` to match an id or title. `--look`, `--size` and `--minutes` work as they do for one walk.
+Six refusals in a row, no answer for ten minutes (`--patience SECONDS`) or no last answer ends a try without counting it.
+Check a player's aim on a few known spots first. Some models aim too high on a phone-sized picture and are exact
+when the player shows it at double size and halves the numbers.
+
+Every try has its own folder, `DIR/WALK/NAME-1`, with `moves.jsonl`, `result.json` and `after.json`. Repeat the
+command to finish a stopped run or use another `--name` to add a second kind of player. `DIR/swarm.md` shows how many
+tries passed, the middle number of steps, and what each player answered. Read a few answers beside the
+hidden checks before you trust a fail: a check can be too strict.
 
 ## See the whole grid
 
@@ -118,8 +147,8 @@ describes intent. Only the kit's nonce-checked loopback origin gets write access
 
 Make this file executable. Both endings run it from the app root while the fixture is alive,
 with `UAT_ORIGIN`, `UAT_STATE_DIR`, `UAT_STATE` and the one-line `UAT_ANSWER`. `UAT_PAGE` is JSON with
-the last page's `address`, `title` and device `storage`, or `null` if it couldn't be read. Check the fixture's
-state independently of the walker's notes. Print exactly one line such as `pass: stored 2`,
+the last page's `address`, `title` and device `storage`, and `visited`, every address in the order it was seen,
+or `null` if it couldn't be read. Check the fixture's state independently of the walker's notes. Print exactly one line such as `pass: stored 2`,
 `fail: stored 1` or `unknown: no count available`. Without an oracle, the result is unknown
 and keeps the outcome for a judge. An exhausted budget records which limit ended the attempt.
 

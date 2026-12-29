@@ -7,7 +7,7 @@ const path = require("path");
 const { spawnSync } = require("child_process");
 
 const root = path.resolve(__dirname, "..");
-const files = ["uat_driver.cjs", "uat_journey.cjs", "uat_grid.cjs", "opening_night.cjs"];
+const files = ["uat_driver.cjs", "uat_journey.cjs", "uat_grid.cjs", "uat_body.cjs", "uat_swarm.cjs", "opening_night.cjs"];
 (function walk(dir) {
   for (const e of fs.readdirSync(path.join(root, dir), { withFileTypes: true })) {
     const rel = path.join(dir, e.name);

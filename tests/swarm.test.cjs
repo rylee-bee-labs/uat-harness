@@ -1,0 +1,81 @@
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { run } = require("./helpers/run.cjs");
+
+// Adds one, tries a verb that does not exist, then answers. Gives up when asked to go below zero.
+const player = `
+const fs = require("node:fs");
+let goal, turns = 0;
+require("node:readline").createInterface({ input: process.stdin }).on("line", line => {
+  fs.appendFileSync(process.argv[2], line + "\\n");
+  const turn = JSON.parse(line);
+  goal ??= turn.goal;
+  if (turn.picture) fs.accessSync(turn.picture);
+  const moves = goal.includes("negative") ? [{ verb: "giveup", args: ["No way | down\\nfrom here"] }]
+    : [{ verb: "see", marks: true }, { verb: "tap", args: [1] }, { verb: "fly" }, { verb: "tap", args: "1" }, { verb: "open" }, { verb: "--run" }, { verb: "done", args: ["It says 2."] }];
+  console.log(JSON.stringify(turn.ended ? { hard: "nothing" } : moves[turns++]));
+});`;
+
+test("players try every walk without hearing of the check, and a finished try is kept", async t => {
+  fs.mkdirSync("runs", { recursive: true });
+  const dir = path.resolve(fs.mkdtempSync("runs/swarm-"));
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  const read = file => fs.readFileSync(path.join(dir, file), "utf8");
+  const json = file => JSON.parse(read(file));
+  fs.writeFileSync(dir + "/player.cjs", player);
+  const swarm = (command, ...args) => run(process.execPath, ["uat_swarm.cjs", "fixtures/tiny-app", "--run", dir + "/all", "--player", command, "--name", "small", ...args]);
+  const helper = `node ${dir}/player.cjs ${dir}/heard`;
+
+  const first = await swarm(helper, "--tries", "2");
+  assert.equal(first.status, 0, first.stderr);
+  for (const n of [1, 2]) {
+    assert.equal(json(`all/G1/small-${n}/result.json`).verdict, "pass");
+    assert.equal(json(`all/G2/small-${n}/result.json`).end, "giveup");
+    assert.deepEqual(json(`all/G1/small-${n}/after.json`), { hard: "nothing" });
+  }
+  assert.equal(read("all/G1/small-1/moves.jsonl").match(/"refused":"Unknown verb/g).length, 4);
+  assert.doesNotMatch(read("heard"), /oracle|stored count|You'll know/i);
+  const report = read("all/swarm.md");
+  assert.match(report, /\| G1 Add one \| small \| 2 of 2 \|/);
+  assert.match(report, /\| G2 Go below zero \| small \| 0 of 2 \|/);
+  assert.match(report, /No way \\\| down from here/);
+
+  // Only the try without an ending is played again. A player that leaves is not a finding about the app.
+  fs.unlinkSync(dir + "/all/G1/small-2/after.json");
+  fs.mkdirSync(dir + "/all/G2/small-3", { recursive: true });
+  fs.writeFileSync(dir + "/all/G2/small-3/notes.txt", "mine");
+  const before = read("heard").length;
+  assert.equal((await swarm(helper, "--tries", "2")).status, 0);
+  assert.equal(read("heard").slice(before).match(/"goal"/g).length, 1);
+  assert.match((await swarm(helper, "--tries", "3", "--walks", "^G2$")).stdout, /holds something else/);
+  assert.equal(read("all/G2/small-3/notes.txt"), "mine");
+  const gone = await swarm("true", "--tries", "3", "--walks", "^G1$");
+  assert.equal(gone.status, 1);
+  assert.match(gone.stdout, /stopped answering/);
+  assert.match(read("all/swarm.md"), /\| G1 Add one \| small \| 2 of 2 \|/);
+});
+
+test("a player that hangs, will not leave, babbles or skips the look back ends its try, and nothing else", async t => {
+  fs.mkdirSync("runs", { recursive: true });
+  const dir = path.resolve(fs.mkdtempSync("runs/swarm-"));
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  const swarm = (command, ...args) => run(process.execPath, ["uat_swarm.cjs", "fixtures/tiny-app", "--run", dir, "--player", command, "--walks", "^G1$", "--tries", "1", ...args]);
+  const [hangs, stays, babbles, leaves] = await Promise.all([
+    swarm("sleep 321 & sleep 321", "--name", "hangs", "--patience", "1"),
+    swarm("trap '' TERM; sleep 322", "--name", "stays", "--patience", "1"),
+    swarm(`tee ${dir}/heard | while read -r _; do echo '{"verb": "fly"}'; done`, "--name", "babbles"),
+    swarm(`read -r _; echo '{"verb": "done", "args": ["It says 2."]}'`, "--name", "leaves"),
+  ]);
+  for (const [name, end, why] of [["hangs", hangs, /stopped answering/], ["stays", stays, /stopped answering/], ["babbles", babbles, /stopped answering/], ["leaves", leaves, /before looking back/]]) {
+    assert.equal(end.status, 1);
+    assert.match(end.stdout, why);
+    assert.equal(fs.existsSync(`${dir}/G1/${name}-1/after.json`), false);
+    assert.equal(fs.existsSync(`${dir}/G1/${name}-1/result.json`), true);
+  }
+  assert.equal(fs.readFileSync(dir + "/heard", "utf8").trim().split("\n").length, 6);
+  assert.doesNotMatch((await run("ps", ["-eo", "args"])).stdout, /^sleep 32[12]$/m);
+  for (const wrong of [["--jobs", "0"], ["--tries", "1.5"], ["--patience", "soon"]]) assert.match((await swarm("true", "--name", "x", ...wrong)).stderr, /^Use node uat_swarm/);
+});
