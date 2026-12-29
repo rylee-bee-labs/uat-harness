@@ -15,7 +15,9 @@ test("B01: a walk can write only to its own short-lived fixture", async ({}, inf
   // Add a hostile request only to this test's copy of the example.
   fs.cpSync("fixtures/tiny-app", app, { recursive: true });
   const server = path.join(app, "uat/serve.cjs");
-  fs.writeFileSync(server, fs.readFileSync(server, "utf8").replace("<main>", '<img src="' + other + '"><main>'));
+  fs.writeFileSync(server, fs.readFileSync(server, "utf8")
+    .replace("<main>", '<img src="' + other + '"><main>')
+    .replace("</main>", '<span id="label">Reminder</span><input aria-labelledby="label"></main>'));
   const deck = path.join(app, "uat/decks/count.md");
   fs.appendFileSync(deck, "\n## G3 · Keys\nTry the keyboard.\n**Persona:** keyboard-only\n**You'll know it worked when:** focus moves.\n");
   let dir;
@@ -37,6 +39,23 @@ test("B01: a walk can write only to its own short-lived fixture", async ({}, inf
     return JSON.parse(read("result.json"));
   }
   try {
+    dir = info.outputPath("explore");
+    await ok("open", app, "--size", "desk", "--start", "/start");
+    expect((await cmd("go", other)).status).toBe(1);
+    expect((await cmd("go", "//" + new URL(other).host)).status).toBe(1);
+    await ok("go", "/next");
+    await ok("back");
+    await ok("see", "--marks");
+    await ok("tap", "2");
+    await ok("type", "get milk");
+    await ok("done", "finished");
+    expect(await ended()).toMatchObject({ verdict: "unknown", backtracks: 1, coverage: { simulatedTouch: false } });
+    const log = steps();
+    expect(log[1].facts).toBeDefined();
+    expect(log[2].address).toMatch(/\/start$/);
+    expect(log[4].target).toMatchObject({ role: "textbox", name: "Reminder" });
+    expect(log[5].tree).toContain("get milk");
+
     dir = info.outputPath("pass");
     const intro = await ok("open", app, "--walk", "G1", "--look", "dark", "--state", "quiet", "--tries-name", "t1");
     expect(intro).toContain("Increase the counter by one.");
@@ -74,6 +93,13 @@ test("B01: a walk can write only to its own short-lived fixture", async ({}, inf
     await ok("open", app, "--walk", "G1", "--size", "desk");
     await ok("giveup", "stuck");
     expect(await ended()).toMatchObject({ verdict: "fail", verified_by: "oracle", end: "giveup" });
+
+    dir = info.outputPath("wrong-nonce");
+    fs.writeFileSync(server, fs.readFileSync(server, "utf8").replace("nonce: UAT_NONCE", 'nonce: "wrong"'));
+    const refused = await cmd("open", app, "--walk", "G1");
+    expect(refused.status).toBe(1);
+    expect(refused.stderr).toContain("NOT RUN");
+    expect(fs.readdirSync(path.join(dir, "private"))).toEqual([]);
   } finally {
     decoy.close();
     if (dir && fs.existsSync(path.join(dir, "body.sock"))) await cmd("giveup", "test cleanup");
