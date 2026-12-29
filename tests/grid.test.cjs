@@ -36,13 +36,27 @@ test("grid keeps each cell, joins shared faults and resumes without opening the 
   assert.match(summary, /6 could not be opened/);
   assert.deepEqual(fs.readdirSync(dir + "/first/sheets").sort(), ["Broken.png", "Counter.png"]);
   const source = read(server);
+  // Simulate a stop during the last append. Complete lines must stay byte for byte.
+  const split = log.lastIndexOf("\n", log.length - 2) + 1;
+  fs.writeFileSync(file, log.slice(0, split + 10));
+  assert.equal(await grid("/first"), summary);
+  assert.ok(read(file).startsWith(log.slice(0, split)));
+  assert.equal(read(file).trim().split("\n").length, 12);
+  const resumed = read(file);
   fs.writeFileSync(server, "process.exit(1)");
   assert.equal(await grid("/first"), summary);
-  assert.equal(read(file), log);
+  assert.equal(read(file), resumed);
 
   fs.writeFileSync(server, source.replace("background:white", "background:transparent")
     .replace("height:20px", "height:48px").replace("statusCode = 500", "statusCode = 200"));
+  fs.writeFileSync(app + "/uat/places.json", JSON.stringify([
+    { name: "Counter", path: "/" }, { name: "Copy", path: "/copy" },
+    { name: "Alias", path: "/" }, { name: "Broken", path: "/broken" },
+  ]));
   const clean = await grid("/clean", "--looks", "dark", "--sizes", "phone");
   assert.doesNotMatch(clean, /Look leak|Target under 24 px/);
+  const twins = read(dir + "/clean/twins.md");
+  assert.match(twins, /Address .*Counter, Alias/);
+  assert.match(twins, /Picture .*Counter, Copy, Alias/);
   assert.match(clean, /0 could not be opened/);
 });

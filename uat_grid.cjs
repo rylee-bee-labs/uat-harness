@@ -15,12 +15,20 @@ const events = () => ({ refused: [], failed: [], errors: [] });
 
 function watchPaint() {
   const data = window.gridPaint = { fcpMs: null, lcpMs: null, cls: 0 };
+  let start, last, shift;
   for (const type of ["paint", "largest-contentful-paint", "layout-shift"]) {
     new PerformanceObserver(list => {
       for (const e of list.getEntries()) {
         if (e.name === "first-contentful-paint") data.fcpMs = e.startTime;
         if (type === "largest-contentful-paint") data.lcpMs = e.startTime;
-        if (type === "layout-shift" && !e.hadRecentInput) data.cls += e.value;
+        if (type === "layout-shift" && !e.hadRecentInput) {
+          if (last === undefined || e.startTime - last >= 1000 || e.startTime - start >= 5000) {
+            start = e.startTime;
+            shift = 0;
+          }
+          last = e.startTime;
+          data.cls = Math.max(data.cls, shift += e.value);
+        }
       }
     }).observe({ type, buffered: true });
   }
@@ -73,26 +81,29 @@ function inspect({ layout, colour }) {
     result.leaks = [];
     const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
     const cache = new Map();
-    function luminance(colour) {
+    function luminance(colour, backdrop = "white") {
       if (!cache.has(colour)) {
-        ctx.clearRect(0, 0, 1, 1);
+        ctx.fillStyle = backdrop;
+        ctx.fillRect(0, 0, 1, 1);
         ctx.fillStyle = colour;
         ctx.fillRect(0, 0, 1, 1);
-        const [r,g,b,a] = Array.from(ctx.getImageData(0, 0, 1, 1).data, v => v / 255);
+        const [r,g,b] = Array.from(ctx.getImageData(0, 0, 1, 1).data, v => v / 255);
         const linear = v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4;
-        cache.set(colour, a ? .2126*linear(r) + .7152*linear(g) + .0722*linear(b) : null);
+        cache.set(colour, .2126*linear(r) + .7152*linear(g) + .0722*linear(b));
       }
       return cache.get(colour);
     }
     const background = el => getComputedStyle(el).backgroundColor;
-    const base = luminance(background(body)) ?? luminance(background(root));
-    const dark = base === null ? getComputedStyle(root).colorScheme.startsWith("dark") : base < .3;
+    const canvas = getComputedStyle(root).colorScheme.startsWith("dark") ? "black" : "white";
+    const base = background(body) === "rgba(0, 0, 0, 0)" ? background(root) : background(body);
+    const dark = luminance(base, canvas) < .3;
+    cache.clear();
     for (const el of body.querySelectorAll("*")) {
       if (!visible(el) || el.closest("picture,img,svg,canvas,video")) continue;
       const { width, height } = el.getBoundingClientRect();
       if (width * height <= 2000 || getComputedStyle(el).backgroundImage !== "none") continue;
-      const colour = background(el), value = luminance(colour);
-      if (value !== null && (dark ? value > .6 : value < .15))
+      const colour = background(el), value = luminance(colour, dark ? "black" : "white");
+      if (dark ? value > .6 : value < .15)
         result.leaks.push({ selector: selector(el), colour, width, height });
     }
   }
@@ -113,16 +124,14 @@ async function visit(browser, origin, login, cell) {
     page.on("response", r => {
       if (r.request().isNavigationRequest() && r.frame() === page.mainFrame()) row.status = r.status();
     });
+    let png;
     try {
       await page.goto(address(origin, place.path));
       if (row.status >= 400) row.reason = "HTTP " + row.status;
       const still = await settle(page);
       row.settledMs = still ? await page.evaluate(() => performance.now()) : null;
       if (!page.url().startsWith(origin + "/")) throw Error("Left fixture");
-      const png = await page.screenshot();
-      row.picture = "private/" + key + ".png";
-      fs.writeFileSync(row.picture, png);
-      row.hash = hash(png);
+      png = await page.screenshot();
       Object.assign(row, await page.evaluate(inspect, { layout: layout && !row.reason, colour: colour && !row.reason }));
       if (colour && !row.reason) {
         await page.evaluate(require("axe-core").source);
@@ -133,9 +142,16 @@ async function visit(browser, origin, login, cell) {
         });
       }
     } catch (e) {
-      row.reason ??= e.message.split("\n")[0];
+      const message = e.message.split("\n")[0];
+      if (!png) row.reason ??= message;
+      else row.measurementError = message;
     }
-    row.address = page.url().slice(origin.length);
+    if (png) {
+      row.picture = "private/" + key + ".png";
+      fs.writeFileSync(row.picture, png);
+      row.hash = hash(png);
+    }
+    row.address = page.url().startsWith(origin + "/") ? page.url().slice(origin.length) : null;
     return row;
   } finally { await page.context().close(); }
 }
@@ -150,6 +166,7 @@ function report(rows, total, look, size) {
       issues.get(key).hits.add(r);
     }
     if (r.reason) { add("Could not open (" + r.reason + ")", "", 0); continue; }
+    if (r.measurementError) add("Could not measure " + r.measurementError, "", 1);
     for (const error of r.errors) add("Page error " + error, "", 1);
     for (const f of r.failed) add("Request failed " + (f.status || f.error), f.path);
     for (const f of r.refused) add("Request refused", f.path);
@@ -245,13 +262,21 @@ async function main() {
   const file = "grid.jsonl";
   function read() {
     const rows = new Map();
-    if (fs.existsSync(file)) for (const line of fs.readFileSync(file, "utf8").trim().split("\n").filter(Boolean)) {
+    if (!fs.existsSync(file)) return rows;
+    const data = fs.readFileSync(file);
+    const end = data.lastIndexOf(10) + 1;
+    // save appends one newline per completed cell. Only an unfinished tail can be discarded.
+    if (end < data.length) fs.truncateSync(file, end);
+    for (const line of data.subarray(0, end).toString().split("\n").filter(Boolean)) {
       const r = JSON.parse(line);
       rows.set(r.key, r);
     }
     return rows;
   }
-  const previous = read(), todo = cells.filter(c => !previous.has(c.key));
+  const previous = read(), todo = cells.filter(c => {
+    const row = previous.get(c.key);
+    return !row || (row.picture && !fs.existsSync(row.picture));
+  });
   let browser, app, stopped = false, done = cells.length - todo.length;
   function interrupt() {
     stopped = true;
@@ -264,8 +289,9 @@ async function main() {
       app = await fixture(root, config, state, interrupt);
       await app.ready();
       browser = await chromium.launch();
-      const first = await guardedPage(browser, app.origin, sizes[0], looks[0], events());
-      await first.goto(address(app.origin, config.enter ?? "/"));
+      const first = await guardedPage(browser, app.origin, sizes[0], null, events());
+      const entry = await first.goto(address(app.origin, config.enter ?? "/"));
+      if (config.enter && !entry?.ok()) throw Error("Could not sign in");
       const login = { cookies: await first.context().cookies(), storage: await first.evaluate(() => ({ ...localStorage })) };
       await first.context().close();
       async function worker() {
