@@ -103,7 +103,8 @@ describes intent. Only the kit's nonce-checked loopback origin gets write access
 ### oracles/NAME
 
 Make this file executable. Both endings run it from the app root while the fixture is alive,
-with `UAT_ORIGIN`, `UAT_STATE_DIR`, `UAT_STATE` and the one-line `UAT_ANSWER`. Check the fixture's
+with `UAT_ORIGIN`, `UAT_STATE_DIR`, `UAT_STATE` and the one-line `UAT_ANSWER`. `UAT_PAGE` is JSON with
+the last page's `address`, `title` and device `storage`, or `null` if it couldn't be read. Check the fixture's
 state independently of the walker's notes. Print exactly one line such as `pass: stored 2`,
 `fail: stored 1` or `unknown: no count available`. Without an oracle, the result is unknown
 and keeps the outcome for a judge. An exhausted budget records which limit ended the attempt.

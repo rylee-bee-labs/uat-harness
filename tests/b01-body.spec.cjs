@@ -19,7 +19,11 @@ test("B01: a walk can write only to its own short-lived fixture", async ({}, inf
     .replace("<main>", '<img src="' + other + '"><main>')
     .replace("</main>", '<span id="label">Reminder</span><input aria-labelledby="label"></main>'));
   const deck = path.join(app, "uat/decks/count.md");
-  fs.appendFileSync(deck, "\n## G3 · Keys\nTry the keyboard.\n**Persona:** keyboard-only\n**You'll know it worked when:** focus moves.\n");
+  fs.appendFileSync(deck, "\n## G3 · Keys\nTry the keyboard.\n**Persona:** keyboard-only\n**You'll know it worked when:** the page is open and dark.\n**Oracle:** place\n");
+  fs.writeFileSync(path.join(app, "uat/oracles/place"), `#!/usr/bin/env node
+const { address, title, storage } = JSON.parse(process.env.UAT_PAGE);
+console.log((address === "/" && title === "Counter" && storage.theme === "dark" ? "pass" : "fail") + ": " + address);
+`, { mode: 0o755 });
   let dir;
   const cmd = (...args) => run(process.execPath, ["uat_body.cjs", ...args], { env: { UAT_RUN: dir } });
   async function ok(...args) {
@@ -83,11 +87,11 @@ test("B01: a walk can write only to its own short-lived fixture", async ({}, inf
     expect(await ended()).toMatchObject({ verdict: "fail", verified_by: "oracle" });
 
     dir = info.outputPath("keys");
-    await ok("open", app, "--walk", "G3");
+    await ok("open", app, "--walk", "G3", "--look", "dark");
     expect((await cmd("tap", "1", "1")).status).toBe(1);
     await ok("key", "Tab");
     await ok("done", "focused");
-    expect(await ended()).toMatchObject({ verdict: "unknown", outcome: "focus moves." });
+    expect(await ended()).toMatchObject({ verdict: "pass", verified_by: "oracle", reason: "/" });
 
     dir = info.outputPath("giveup");
     await ok("open", app, "--walk", "G1", "--size", "desk");
