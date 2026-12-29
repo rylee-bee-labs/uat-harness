@@ -83,18 +83,45 @@ async function attempt(app, goal, dir, options) {
 const middle = numbers => numbers.sort((a, b) => a - b)[numbers.length >> 1];
 const cell = value => String(value ?? "").replaceAll("|", "\\|").replace(/\s+/g, " ").trim();
 
+const saidKeys = ["looked_for", "words", "wrong", "hard", "wish"];
+const quiet = new Set(["nothing", "none", "no", "n/a"]);
+
+function notes(text) {
+  const words = String(text).trim().replace(/\s+/g, " ");
+  return words.replace(/[.!?]+$/, "").trim().toLowerCase();
+}
+
 function summary(goals, run) {
   const out = ["# What the players could do", "",
     "| Walk | Player | Passed | Steps | Taps that did nothing | Went back | How the others ended |", "| --- | --- | --- | --- | --- | --- | --- |"];
-  const said = [];
+  const said = [], heard = [];
   for (const goal of goals) {
-    const tries = Object.create(null);
+    const tries = Object.create(null), walk = new Map();
+    let order = 0;
     for (const name of fs.readdirSync(path.join(run, goal.id)).sort()) {
       const dir = path.join(run, goal.id, name);
       if (!has(dir, "after.json")) continue;
       const result = JSON.parse(fs.readFileSync(path.join(dir, "result.json")));
       (tries[name.replace(/-\d+$/, "")] ??= []).push(result);
       said.push(`- **${goal.id}, ${name}** (${result.verdict}): ${cell(result.answer)}`);
+      let after;
+      try { after = JSON.parse(fs.readFileSync(path.join(dir, "after.json"), "utf8")); } catch { after = null; }
+      if (!after || typeof after !== "object" || Array.isArray(after)) continue;
+      const once = new Set();
+      for (const key of saidKeys) {
+        const value = after[key];
+        const list = typeof value === "string" ? [value] : Array.isArray(value) ? value : [];
+        for (const text of list) {
+          if (typeof text !== "string") continue;
+          const clean = cell(text), norm = notes(text);
+          if (!norm || quiet.has(norm)) continue;
+          const id = key + "\0" + norm;
+          if (once.has(id)) continue;
+          once.add(id);
+          if (!walk.has(id)) walk.set(id, { key, text: clean, count: 0, order: order++ });
+          walk.get(id).count++;
+        }
+      }
     }
     for (const [player, results] of Object.entries(tries)) {
       const passed = results.filter(r => r.verdict === "pass").length;
@@ -102,8 +129,16 @@ function summary(goals, run) {
       out.push(`| ${goal.id} ${cell(goal.title)} | ${player} | ${passed} of ${results.length} | ${middle(results.map(r => r.steps))} | ` +
         `${results.reduce((n, r) => n + r.unchangedTaps, 0)} | ${results.reduce((n, r) => n + r.backtracks, 0)} | ${why} |`);
     }
+    if (walk.size) {
+      if (heard.length) heard.push("");
+      const lines = [...walk.values()].sort((a, b) => b.count - a.count || a.order - b.order)
+        .map(item => `- ${item.key}: ${item.text} (${item.count} ${item.count === 1 ? "try" : "tries"})`);
+      heard.push(`**${goal.id} ${cell(goal.title)}**`, "", ...lines);
+    }
   }
-  return [...out, "", "## What they answered", "", ...said, ""].join("\n");
+  const text = [...out, "", "## What they answered", "", ...said];
+  if (heard.length) text.push("", "## What they said", "", ...heard);
+  return [...text, ""].join("\n");
 }
 
 async function main() {
