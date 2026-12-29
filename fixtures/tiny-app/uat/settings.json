@@ -2,7 +2,10 @@
   "fixture_id": "tiny-counter",
   "start": ["node", "uat/serve.cjs"],
   "states": ["full", "quiet"],
-  "looks": [{ "name": "dark", "storage": { "theme": "dark" } }],
+  "looks": [
+    { "name": "dark", "storage": { "theme": "dark" } },
+    { "name": "light", "storage": { "theme": "light" } }
+  ],
   "sizes": [
     { "name": "phone", "width": 390, "height": 844, "touch": true },
     { "name": "tablet", "width": 800, "height": 1280, "touch": true },

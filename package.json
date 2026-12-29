@@ -7,7 +7,7 @@
     "uat": "node uat_driver.cjs",
     "check": "node scripts/check-syntax.cjs",
     "test:unit": "node --test tests/unit/*.test.cjs && python3 -m unittest discover -s tests",
-    "test:browser": "playwright test",
+    "test:browser": "playwright test && node --test tests/grid.test.cjs",
     "test": "npm run test:unit && npm run test:browser",
     "journey": "node uat_journey.cjs"
   },

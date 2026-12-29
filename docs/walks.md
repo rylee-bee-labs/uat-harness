@@ -39,6 +39,20 @@ The top left is (0,0). One picture pixel equals one input point. A keyboard-only
 keys for scrolling too. A refused command leaves the walk open. The body stops at the persona's
 step or minute limit, or after 15 minutes without a command. Opening and finishing count as steps.
 
+## See the whole grid
+
+Run `node uat_grid.cjs APP --run runs/grid --jobs 6` to sign in once and capture every
+place, look and size. Four pages run at once by default. Use `--places REGEX` to match a
+name or path, `--looks dark,light`, `--sizes phone,desk` or `--state full` to narrow the run.
+Repeat the same command to finish a stopped run. Use a fresh folder for a changed app or selection.
+
+Keep the folder private. Start with `summary.md`, compare pictures in `sheets/` and check
+`twins.md` for shared addresses or identical screens. Each line in `grid.jsonl` links to a
+first screen or explains why it could not open. Layout uses the first look at each size.
+Axe and look leaks use the first size in each look. Missing checks mean unmeasured.
+Bytes count encoded response bodies. A null settling time means text, height or fonts
+did not settle within eight seconds.
+
 ## Add one folder to an app
 
 Use [the counter](../fixtures/tiny-app/uat/) as a working example. Leave production code alone.
