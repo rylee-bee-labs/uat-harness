@@ -23,7 +23,8 @@ require("node:http").createServer((req, res) => {
       #extra{display:none} html[style*="dark"] #extra{display:block;background:white;color:black}
       #extra button{padding:0;width:60px;height:20px;font:14px system-ui}</style>
     <script>document.documentElement.style.colorScheme = localStorage.theme || "light"</script>
-    <main><h1>Counter</h1><p>${count}</p><button>Add one</button><div id="extra"><button>More</button></div></main>
+    <main><h1>Counter</h1><p>${count}</p><button>Add one</button><div id="extra"><button>More</button></div>
+      <span style="position:absolute;width:1px;height:1px;overflow:hidden">Said, not shown</span></main>
     <script>
       document.querySelector('button').onclick = async () => {
         const response = await fetch('/add', {method:'POST'});

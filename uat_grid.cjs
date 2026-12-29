@@ -39,6 +39,11 @@ function inspect({ layout, colour }) {
   const result = { ...window.gridPaint, bytes: performance.getEntries()
     .reduce((sum, e) => sum + (e.encodedBodySize || 0), 0) };
   const visible = el => el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+  // Words kept for a screen reader sit in a box of a pixel or so, or off the page until they get the focus.
+  const away = r => (r.width <= 2 && r.height <= 2) || r.right <= 0 || r.bottom + scrollY <= 0;
+  const spoken = el => { for (let p = el; p && p !== body; p = p.parentElement) if (getComputedStyle(p).position !== "static" && away(p.getBoundingClientRect())) return true; };
+  // A bar that stays put covers text until you scroll.
+  const bar = el => { for (let p = el; p && p !== body; p = p.parentElement) if (/fixed|sticky/.test(getComputedStyle(p).position)) return true; };
   function selector(el) {
     if (el.id) return "#" + CSS.escape(el.id);
     const parent = el.parentElement;
@@ -47,7 +52,10 @@ function inspect({ layout, colour }) {
   }
   if (layout) {
     const under24 = [], under44 = [], under13 = [], cut = [], covered = [];
-    result.layout = { screens: root.scrollHeight / innerHeight, overflowPx: root.scrollWidth - root.clientWidth,
+    // Some apps scroll a box inside the page. The longest one says how much there is to read.
+    const boxes = [...body.querySelectorAll("*")].filter(el => /auto|scroll/.test(getComputedStyle(el).overflowY) &&
+      el.clientWidth > innerWidth / 2 && el.clientHeight > innerHeight / 2);
+    result.layout = { screens: Math.max(root.scrollHeight / innerHeight, ...boxes.map(el => 1 + (el.scrollHeight - el.clientHeight) / el.clientHeight)), overflowPx: root.scrollWidth - root.clientWidth,
       under24, under44, under13, cut, covered };
     for (const el of body.querySelectorAll("button,a[href],input,textarea,select,summary,[onclick],[role=button],[role=link],[role=tab],[role=switch],[role=checkbox],[role=radio]")) {
       if (!visible(el) || el.disabled) continue;
@@ -59,14 +67,14 @@ function inspect({ layout, colour }) {
     const nodes = document.createTreeWalker(body, NodeFilter.SHOW_TEXT), range = document.createRange();
     for (let n; (n = nodes.nextNode());) {
       const el = n.parentElement;
-      if (!n.data.trim() || !visible(el)) continue;
+      if (!n.data.trim() || !visible(el) || spoken(el)) continue;
       range.selectNodeContents(n);
       const rects = [...range.getClientRects()];
       if (!rects.length) continue;
       if (parseFloat(getComputedStyle(el).fontSize) < 13) under13.push(selector(el));
       for (const r of rects) {
         const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
-        if (top && !el.contains(top) && !top.contains(el)) { covered.push(selector(el)); break; }
+        if (top && !el.contains(top) && !top.contains(el) && (bar(el) || !bar(top))) { covered.push(selector(el)); break; }
       }
       for (let p = el; p && p !== root; p = p.parentElement) {
         const s = getComputedStyle(p), b = p.getBoundingClientRect();
@@ -99,7 +107,7 @@ function inspect({ layout, colour }) {
     const dark = luminance(base, canvas) < .3;
     cache.clear();
     for (const el of body.querySelectorAll("*")) {
-      if (!visible(el) || el.closest("picture,img,svg,canvas,video")) continue;
+      if (!visible(el) || spoken(el) || el.closest("picture,img,svg,canvas,video")) continue;
       const { width, height } = el.getBoundingClientRect();
       if (width * height <= 2000 || getComputedStyle(el).backgroundImage !== "none") continue;
       const colour = background(el), value = luminance(colour, dark ? "black" : "white");
