@@ -94,6 +94,18 @@ test("B01: a walk can write only to its own short-lived fixture", async ({}, inf
     await ok("giveup", "stuck");
     expect(await ended()).toMatchObject({ verdict: "fail", verified_by: "oracle", end: "giveup" });
 
+    dir = info.outputPath("limit");
+    await ok("open", app, "--walk", "G2");
+    await ok("hold", "20", "400");
+    await ok("drag", "20", "400", "20", "200");
+    await ok("scroll", "down");
+    await ok("wait", "0.1");
+    await ok("tap", "20", "400");
+    for (let i = 7; i <= 18; i++) await ok("see");
+    expect(await ok("see")).toContain("1 step left");
+    expect(await ok("see")).toContain("0 steps left");
+    expect(await ended()).toMatchObject({ verdict: "steps exhausted", steps: 20, unchangedTaps: 1 });
+
     dir = info.outputPath("wrong-nonce");
     fs.writeFileSync(server, fs.readFileSync(server, "utf8").replace("nonce: UAT_NONCE", 'nonce: "wrong"'));
     const refused = await cmd("open", app, "--walk", "G1");
