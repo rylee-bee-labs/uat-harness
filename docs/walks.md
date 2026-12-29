@@ -65,7 +65,8 @@ when the player shows it at double size and halves the numbers.
 
 Every try has its own folder, `DIR/WALK/NAME-1`, with `moves.jsonl`, `result.json` and `after.json`. Repeat the
 command to finish a stopped run or use another `--name` to add a second kind of player. `DIR/swarm.md` shows how many
-tries passed, the middle number of steps, and what each player answered. Read a few answers beside the
+tries passed, the middle number of steps, and what each player answered. Its last part, "What they said", gathers what
+the players looked for, found hard and wished for on each walk, the most repeated first. Read a few answers beside the
 hidden checks before you trust a fail: a check can be too strict.
 
 ## See the whole grid

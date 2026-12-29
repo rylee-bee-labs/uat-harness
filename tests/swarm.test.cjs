@@ -79,3 +79,48 @@ test("a player that hangs, will not leave, babbles or skips the look back ends i
   assert.doesNotMatch((await run("ps", ["-eo", "args"])).stdout, /^sleep 32[12]$/m);
   for (const wrong of [["--jobs", "0"], ["--tries", "1.5"], ["--patience", "soon"]]) assert.match((await swarm("true", "--name", "x", ...wrong)).stderr, /^Use node uat_swarm/);
 });
+
+test("the report gathers what players said per walk, in plain words and by count", async t => {
+  fs.mkdirSync("runs", { recursive: true });
+  const dir = path.resolve(fs.mkdtempSync("runs/swarm-"));
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  const read = file => fs.readFileSync(path.join(dir, file), "utf8");
+  const answers = [
+    { hard: "The Save button." },
+    { hard: "the save  button…", wish: ["Undo"] },
+    { hard: "None…" },
+    { hard: 42, wish: { undo: true }, words: ["Sign in?", 5, "  ", "none"], looked_for: ["Sign in?", "sign in"] },
+  ];
+  fs.writeFileSync(dir + "/player.cjs", `
+const fs = require("node:fs");
+const answers = ${JSON.stringify(answers)};
+const file = process.argv[2];
+let n = fs.existsSync(file) ? Number(fs.readFileSync(file, "utf8")) : 0;
+fs.writeFileSync(file, String(n + 1));
+const answer = answers[n];
+let turns = 0;
+require("node:readline").createInterface({ input: process.stdin }).on("line", line => {
+  const turn = JSON.parse(line);
+  const moves = [{ verb: "see", marks: true }, { verb: "tap", args: [1] }, { verb: "fly" }, { verb: "tap", args: "1" }, { verb: "open" }, { verb: "--run" }, { verb: "done", args: ["It says 2."] }];
+  console.log(JSON.stringify(turn.ended ? answer : moves[turns++]));
+});`);
+  const swarm = () => run(process.execPath, ["uat_swarm.cjs", "fixtures/tiny-app", "--run", dir + "/all", "--player", `node ${dir}/player.cjs ${dir}/count`, "--name", "small", "--walks", "^G1$", "--tries", "4", "--jobs", "1"]);
+  const first = await swarm();
+  assert.equal(first.status, 0, first.stderr);
+  const report = read("all/swarm.md");
+  assert.match(report, /## What they said\n\n\*\*G1 Add one\*\*\n\n- hard: The Save button\. \(2 tries\)\n- wish: Undo \(1 try\)\n- looked_for: Sign in\? \(1 try\)\n- words: Sign in\? \(1 try\)\n/);
+  assert.doesNotMatch(report.split("## What they said")[1], /nothing|none|42|true|\(1 tries\)/i);
+
+  // An after.json that is not an object is left out rather than breaking the page.
+  fs.writeFileSync(dir + "/all/G1/small-4/after.json", '["Sign in?"]');
+  const second = await swarm();
+  assert.equal(second.status, 0, second.stderr);
+  assert.match(read("all/swarm.md"), /- hard: The Save button\. \(2 tries\)/);
+  assert.doesNotMatch(read("all/swarm.md"), /words: Sign in/);
+
+  // Neither does one that was cut off halfway.
+  fs.writeFileSync(dir + "/all/G1/small-4/after.json", '{"words": ["Sign');
+  const third = await swarm();
+  assert.equal(third.status, 0, third.stderr);
+  assert.match(read("all/swarm.md"), /- hard: The Save button\. \(2 tries\)/);
+});
