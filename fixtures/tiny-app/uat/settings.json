@@ -1,0 +1,12 @@
+{
+  "fixture_id": "tiny-counter",
+  "start": ["node", "uat/serve.cjs"],
+  "states": ["full", "quiet"],
+  "looks": [{ "name": "dark", "storage": { "theme": "dark" } }],
+  "sizes": [
+    { "name": "phone", "width": 390, "height": 844, "touch": true },
+    { "name": "tablet", "width": 800, "height": 1280, "touch": true },
+    { "name": "desk", "width": 1280, "height": 800 }
+  ],
+  "places": "uat/places.json"
+}

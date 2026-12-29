@@ -1,0 +1,4 @@
+#!/usr/bin/env node
+const count = Number(require("node:fs").readFileSync(process.env.UAT_STATE_DIR + "/count"));
+const expected = process.env.UAT_STATE === "quiet" ? 1 : 2;
+console.log((count === expected ? "pass" : "fail") + ": stored " + count + ", expected " + expected);
