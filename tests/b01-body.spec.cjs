@@ -1,0 +1,81 @@
+"use strict";
+const fs = require("node:fs");
+const path = require("node:path");
+const http = require("node:http");
+const { once } = require("node:events");
+const { test, expect } = require("@playwright/test");
+const { run } = require("./helpers/run.cjs");
+
+test("B01: a walk can write only to its own short-lived fixture", async ({}, info) => {
+  const hits = [];
+  const decoy = http.createServer((req, res) => { hits.push(req.url); res.end(); }).listen(0, "127.0.0.1");
+  await once(decoy, "listening");
+  const other = "http://127.0.0.1:" + decoy.address().port + "/blocked";
+  const app = info.outputPath("app");
+  // Add a hostile request only to this test's copy of the example.
+  fs.cpSync("fixtures/tiny-app", app, { recursive: true });
+  const server = path.join(app, "uat/serve.cjs");
+  fs.writeFileSync(server, fs.readFileSync(server, "utf8").replace("<main>", '<img src="' + other + '"><main>'));
+  const deck = path.join(app, "uat/decks/count.md");
+  fs.appendFileSync(deck, "\n## G3 · Keys\nTry the keyboard.\n**Persona:** keyboard-only\n**You'll know it worked when:** focus moves.\n");
+  let dir;
+  const cmd = (...args) => run(process.execPath, ["uat_body.cjs", ...args], { env: { UAT_RUN: dir } });
+  async function ok(...args) {
+    const reply = await cmd(...args);
+    expect(reply.status, reply.stderr).toBe(0);
+    return reply.stdout.trim();
+  }
+  const read = file => fs.readFileSync(path.join(dir, file), "utf8");
+  const steps = () => read("steps.jsonl").trim().split("\n").map(s => JSON.parse(s));
+  async function ended() {
+    const [first] = steps();
+    expect(first.refused).toContainEqual(expect.objectContaining({ path: other }));
+    expect(hits).toEqual([]);
+    expect(fs.existsSync(path.join(dir, "body.sock"))).toBe(false);
+    expect(fs.readdirSync(path.join(dir, "private")).every(file => file.endsWith(".png"))).toBe(true);
+    await expect(fetch(first.address)).rejects.toThrow();
+    return JSON.parse(read("result.json"));
+  }
+  try {
+    dir = info.outputPath("pass");
+    const intro = await ok("open", app, "--walk", "G1", "--look", "dark", "--state", "quiet", "--tries-name", "t1");
+    expect(intro).toContain("Increase the counter by one.");
+    expect(intro).not.toMatch(/stored|oracle|negative|blocked|selector/i);
+    expect((await cmd("go", "/")).status).toBe(1);
+    await ok("see", "--marks");
+    expect(await ok("tap", "1")).toContain("\nchanged\n");
+    await ok("note", "I saw one");
+    expect(await ok("done", "one")).toBe("Thank you. The walk is finished.");
+    expect(await ended()).toMatchObject({ verdict: "pass", verified_by: "oracle", answer: "one", steps: 5,
+      triesName: "t1", coverage: { simulatedTouch: true, assisted: true, state: "quiet", look: "dark" },
+      notes: [{ text: "I saw one", picture: "private/step-3.png" }] });
+    const [first, marked, tap] = steps();
+    expect(first.facts).toMatchObject({ screenHeight: 844, sideways: false, axe: expect.any(Array) });
+    expect(first.tree).toContain("Add one");
+    expect(marked.firstChangeMs).toBeNull();
+    expect(tap).toMatchObject({ before: marked.after, target: { role: "button", name: "Add one" },
+      firstChangeMs: expect.any(Number), settledMs: expect.any(Number) });
+    const image = fs.readFileSync(path.join(dir, tap.after));
+    expect([image.readUInt32BE(16), image.readUInt32BE(20)]).toEqual([390, 844]);
+
+    dir = info.outputPath("fail");
+    await ok("open", app, "--walk", "G2");
+    await ok("done", "negative");
+    expect(await ended()).toMatchObject({ verdict: "fail", verified_by: "oracle" });
+
+    dir = info.outputPath("keys");
+    await ok("open", app, "--walk", "G3");
+    expect((await cmd("tap", "1", "1")).status).toBe(1);
+    await ok("key", "Tab");
+    await ok("done", "focused");
+    expect(await ended()).toMatchObject({ verdict: "unknown", outcome: "focus moves." });
+
+    dir = info.outputPath("giveup");
+    await ok("open", app, "--walk", "G1", "--size", "desk");
+    await ok("giveup", "stuck");
+    expect(await ended()).toMatchObject({ verdict: "fail", verified_by: "oracle", end: "giveup" });
+  } finally {
+    decoy.close();
+    if (dir && fs.existsSync(path.join(dir, "body.sock"))) await cmd("giveup", "test cleanup");
+  }
+});
