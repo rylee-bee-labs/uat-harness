@@ -46,6 +46,7 @@ console.log((address === "/" && title === "Counter" && storage.theme === "dark" 
     dir = info.outputPath("explore");
     await ok("open", app, "--size", "desk", "--start", "/start");
     expect((await cmd("go", other)).status).toBe(1);
+    expect((await cmd("back")).stderr).toContain("Back would close the app.");
     expect((await cmd("go", "//" + new URL(other).host)).status).toBe(1);
     await ok("go", "/next");
     await ok("back");

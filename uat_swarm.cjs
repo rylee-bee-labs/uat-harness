@@ -1,0 +1,126 @@
+"use strict";
+// Let players try an app's walks. A player is any program that can look at a picture and answer with one move.
+// It gets one JSON object per line and answers with one per line. It never sees the outcome or the check.
+const fs = require("node:fs");
+const path = require("node:path");
+const readline = require("node:readline");
+const { spawn, execFile } = require("node:child_process");
+const { parseArgs } = require("node:util");
+const { walks, character } = require("./lib/body/deck.cjs");
+
+const usage = 'Use node uat_swarm.cjs APP --run DIR --player "COMMAND" --name NAME [--walks REGEX] [--tries 3] [--jobs 2] [--minutes 30] [--look NAME] [--size NAME]';
+const active = new Map();
+let stopped = false;
+
+function body(dir, ...args) {
+  return new Promise(resolve => execFile(process.execPath, [path.join(__dirname, "uat_body.cjs"), "--run", dir, ...args],
+    (error, out, err) => resolve({ failed: !!error, text: (error ? err : out).trim() })));
+}
+
+// The last four lines of a look are the picture, what changed, the timing and the steps left.
+function view({ failed, text }) {
+  if (failed) return { refused: text };
+  const lines = text.split("\n"), at = lines.findLastIndex(line => line.endsWith(".png"));
+  return { picture: lines[at], text: lines.slice(at + 1).join(", ") };
+}
+
+const over = /^(NOT RUN|No active walk|Walk stopped)/;
+const has = (dir, file) => fs.existsSync(path.join(dir, file));
+
+async function attempt(app, goal, dir, options) {
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const extra = ["look", "size"].flatMap(key => options[key] ? ["--" + key, options[key]] : []);
+  const opened = await body(dir, "open", app, "--walk", goal.id, "--minutes", options.minutes, "--tries-name", path.basename(dir), ...extra);
+  if (opened.failed) return opened.text;
+  const child = spawn(options.player, { shell: true, stdio: ["pipe", "pipe", "inherit"] });
+  child.stdin.on("error", () => {});
+  active.set(dir, child);
+  const lines = readline.createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+  const ask = async message => {
+    child.stdin.write(JSON.stringify(message) + "\n");
+    const { value } = await lines.next();
+    try { return JSON.parse(value); } catch { return null; }
+  };
+  const { text: you, hands } = character(goal.persona);
+  let turn = { goal: goal.text, you, hands, ...view(opened) }, refusals = 0;
+  try {
+    while (!has(dir, "result.json")) {
+      const move = await ask(turn);
+      if (!move || stopped || refusals > 5) {
+        await body(dir, "giveup", "The player stopped answering.");
+        return "the player stopped answering";
+      }
+      const args = (move.args || []).map(value => String(value).replace(/\s*[\r\n]+\s*/g, " "));
+      turn = view(await body(dir, String(move.verb), ...(move.marks ? ["--marks"] : []), "--", ...args));
+      if (over.test(turn.refused)) return "the walk broke off after " + move.verb;
+      refusals = turn.refused ? refusals + 1 : 0;
+      fs.appendFileSync(path.join(dir, "moves.jsonl"), JSON.stringify({ ...move, refused: turn.refused }) + "\n", { mode: 0o600 });
+    }
+    fs.writeFileSync(path.join(dir, "after.json"), JSON.stringify(await ask({ ended: true })), { mode: 0o600 });
+  } finally {
+    active.delete(dir);
+    child.stdin.end();
+  }
+}
+
+const middle = numbers => numbers.sort((a, b) => a - b)[numbers.length >> 1];
+const cell = value => String(value ?? "").replaceAll("|", "\\|").replace(/\s+/g, " ").trim();
+
+function summary(goals, run) {
+  const out = ["# What the players could do", "",
+    "| Walk | Player | Passed | Steps | Taps that did nothing | Went back | How the others ended |", "| --- | --- | --- | --- | --- | --- | --- |"];
+  const said = [];
+  for (const goal of goals) {
+    const tries = {};
+    for (const name of fs.readdirSync(path.join(run, goal.id)).sort()) {
+      const dir = path.join(run, goal.id, name);
+      if (!has(dir, "after.json")) continue;
+      const result = JSON.parse(fs.readFileSync(path.join(dir, "result.json")));
+      (tries[name.replace(/-\d+$/, "")] ??= []).push(result);
+      said.push(`- **${goal.id}, ${name}** (${result.verdict}): ${cell(result.answer)}`);
+    }
+    for (const [player, results] of Object.entries(tries)) {
+      const passed = results.filter(r => r.verdict === "pass").length;
+      const why = [...new Set(results.filter(r => r.verdict !== "pass").map(r => cell(r.reason)))].join(". ");
+      out.push(`| ${goal.id} ${cell(goal.title)} | ${player} | ${passed} of ${results.length} | ${middle(results.map(r => r.steps))} | ` +
+        `${results.reduce((n, r) => n + r.unchangedTaps, 0)} | ${results.reduce((n, r) => n + r.backtracks, 0)} | ${why} |`);
+    }
+  }
+  return [...out, "", "## What they answered", "", ...said, ""].join("\n");
+}
+
+async function main() {
+  const text = { type: "string" };
+  const { values, positionals } = parseArgs({ allowPositionals: true, options: { run: text, player: text, name: text, look: text, size: text,
+    walks: { ...text, default: "." }, tries: { ...text, default: "3" }, jobs: { ...text, default: "2" }, minutes: { ...text, default: "30" } } });
+  if (positionals.length !== 1 || !values.run || !values.player || !/^[\w.-]+$/.test(values.name || "")) throw Error(usage);
+  const app = path.resolve(positionals[0]), run = path.resolve(values.run);
+  const all = walks(app), wanted = RegExp(values.walks);
+  const goals = all.filter(g => wanted.test(g.id) || wanted.test(g.title));
+  // Every walk once, then every walk again, so a short run still covers them all.
+  const queue = [];
+  for (let n = 1; n <= Number(values.tries); n++) for (const goal of goals) {
+    const dir = path.join(run, goal.id, `${values.name}-${n}`);
+    if (!has(dir, "after.json")) queue.push({ goal, dir });
+  }
+  let failed = 0;
+  await Promise.all(Array.from({ length: Number(values.jobs) }, async () => {
+    for (let next; !stopped && (next = queue.shift());) {
+      const wrong = await attempt(app, next.goal, next.dir, values);
+      if (wrong) failed++;
+      const verdict = wrong || JSON.parse(fs.readFileSync(path.join(next.dir, "result.json"))).verdict;
+      console.log(`${next.goal.id} ${path.basename(next.dir)}: ${verdict}`);
+    }
+  }));
+  const report = summary(all.filter(g => fs.existsSync(path.join(run, g.id))), run);
+  fs.writeFileSync(path.join(run, "swarm.md"), report, { mode: 0o600 });
+  console.log(path.join(run, "swarm.md"));
+  if (failed) process.exitCode = 1;
+}
+
+for (const event of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(event, () => {
+  stopped = true;
+  for (const child of active.values()) child.kill();
+});
+main().catch(error => { console.error(error.message); process.exitCode = 1; });
