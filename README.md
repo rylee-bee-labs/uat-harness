@@ -90,6 +90,7 @@ Open each picture before choosing the next verb.
 
 ```sh
 export UAT_RUN=runs/counter
+node uat_grid.cjs fixtures/tiny-app --run runs/grid  # Compare all places, looks and sizes
 node uat_body.cjs walks fixtures/tiny-app
 node uat_body.cjs open fixtures/tiny-app --walk G1
 node uat_body.cjs see --marks
