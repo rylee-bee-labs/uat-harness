@@ -22,8 +22,8 @@ test("B01: a walk can write only to its own short-lived fixture", async ({}, inf
   const deck = path.join(app, "uat/decks/count.md");
   fs.appendFileSync(deck, "\n## G3 · Keys\nTry the keyboard.\n**Persona:** keyboard-only\n**You'll know it worked when:** the page is open and dark.\n**Oracle:** place\n");
   fs.writeFileSync(path.join(app, "uat/oracles/place"), `#!/usr/bin/env node
-const { address, title, storage } = JSON.parse(process.env.UAT_PAGE);
-console.log((address === "/" && title === "Counter" && storage.theme === "dark" ? "pass" : "fail") + ": " + address);
+const { address, title, storage, visited } = JSON.parse(process.env.UAT_PAGE);
+console.log((address === "/" && title === "Counter" && storage.theme === "dark" && visited.join() === "/" ? "pass" : "fail") + ": " + address);
 `, { mode: 0o755 });
   let dir;
   const cmd = (...args) => run(process.execPath, ["uat_body.cjs", ...args], { env: { UAT_RUN: dir } });

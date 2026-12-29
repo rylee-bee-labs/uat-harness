@@ -14,7 +14,7 @@ let stopped = false;
 
 // The player and everything it started.
 function dismiss(child) {
-  try { process.kill(-child.pid); } catch { /* it already left */ }
+  try { process.kill(-child.pid, "SIGKILL"); } catch { /* it already left */ }
 }
 
 function body(dir, ...args) {
@@ -30,6 +30,7 @@ function view({ failed, text }) {
 }
 
 const over = /^(NOT RUN|No active walk|Walk stopped)/;
+const outside = ["open", "walks"]; // verbs for whoever runs the walk, not for the one walking
 const has = (dir, file) => fs.existsSync(path.join(dir, file));
 
 async function attempt(app, goal, dir, options) {
@@ -44,8 +45,8 @@ async function attempt(app, goal, dir, options) {
   const lines = readline.createInterface({ input: child.stdout })[Symbol.asyncIterator]();
   const ask = async message => {
     child.stdin.write(JSON.stringify(message) + "\n");
-    const late = setTimeout(dismiss, options.patience * 1000, child);
-    const { value } = await lines.next();
+    let late;
+    const { value } = await Promise.race([lines.next(), new Promise(resolve => { late = setTimeout(resolve, options.patience * 1000, {}); })]);
     clearTimeout(late);
     try {
       const said = JSON.parse(value);
@@ -57,13 +58,12 @@ async function attempt(app, goal, dir, options) {
   try {
     while (!has(dir, "result.json")) {
       const move = refusals > 5 ? null : await ask(turn);
-      if (!move || stopped) {
-        await body(dir, "giveup", "The player stopped answering.");
-        return "the player stopped answering";
-      }
-      const args = (move.args || []).map(value => String(value).replace(/\s*[\r\n]+\s*/g, " "));
-      turn = view(await body(dir, String(move.verb), ...(move.marks ? ["--marks"] : []), "--", ...args));
-      if (over.test(turn.refused)) return "the walk broke off after " + move.verb;
+      if (!move || stopped) return "the player stopped answering";
+      const { verb, args = [], marks } = move;
+      turn = typeof verb !== "string" || !Array.isArray(args) || outside.includes(verb)
+        ? { refused: 'Unknown verb. Answer with {"verb": "tap", "args": [195, 85]}.' }
+        : view(await body(dir, ...(marks ? ["--marks"] : []), "--", verb, ...args.map(value => String(value).replace(/\s*[\r\n]+\s*/g, " "))));
+      if (over.test(turn.refused)) return "the walk broke off after " + verb;
       refusals = turn.refused ? refusals + 1 : 0;
       fs.appendFileSync(path.join(dir, "moves.jsonl"), JSON.stringify({ ...move, refused: turn.refused }) + "\n", { mode: 0o600 });
     }
@@ -73,6 +73,7 @@ async function attempt(app, goal, dir, options) {
   } finally {
     active.delete(child);
     dismiss(child);
+    if (!has(dir, "result.json")) await body(dir, "giveup", "The player stopped answering.");
   }
 }
 
