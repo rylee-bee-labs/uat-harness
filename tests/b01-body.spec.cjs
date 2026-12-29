@@ -16,6 +16,7 @@ test("B01: a walk can write only to its own short-lived fixture", async ({}, inf
   fs.cpSync("fixtures/tiny-app", app, { recursive: true });
   const server = path.join(app, "uat/serve.cjs");
   fs.writeFileSync(server, fs.readFileSync(server, "utf8")
+    .replace('res.setHeader("Content-Type"', 'fs.appendFileSync(UAT_STATE_DIR + "/opened", req.url + " " + req.headers["sec-fetch-dest"] + "\\n");\n  $&')
     .replace("<main>", '<img src="' + other + '"><main>')
     .replace("</main>", '<span id="label">Reminder</span><input aria-labelledby="label"></main>'));
   const deck = path.join(app, "uat/decks/count.md");
@@ -49,6 +50,8 @@ console.log((address === "/" && title === "Counter" && storage.theme === "dark" 
     expect((await cmd("back")).stderr).toContain("Back would close the app.");
     expect((await cmd("go", "//" + new URL(other).host)).status).toBe(1);
     await ok("go", "/next");
+    const [state] = fs.readdirSync(path.join(dir, "private")).filter(name => name.startsWith("state-"));
+    expect(read("private/" + state + "/opened")).toBe("/ document\n/start document\n/next document\n");
     await ok("back");
     await ok("see", "--marks");
     await ok("tap", "2");
