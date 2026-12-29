@@ -88,7 +88,7 @@ const quiet = new Set(["nothing", "none", "no", "n/a"]);
 
 function notes(text) {
   const words = String(text).trim().replace(/\s+/g, " ");
-  return words.replace(/[.!?]+$/, "").trim().toLowerCase();
+  return words.replace(/[\p{P}\s]+$/u, "").toLowerCase();
 }
 
 function summary(goals, run) {

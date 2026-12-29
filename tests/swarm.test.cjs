@@ -87,8 +87,8 @@ test("the report gathers what players said per walk, in plain words and by count
   const read = file => fs.readFileSync(path.join(dir, file), "utf8");
   const answers = [
     { hard: "The Save button." },
-    { hard: "the save  button", wish: ["Undo"] },
-    { hard: "nothing" },
+    { hard: "the save  button…", wish: ["Undo"] },
+    { hard: "None…" },
     { hard: 42, wish: { undo: true }, words: ["Sign in?", 5, "  ", "none"], looked_for: ["Sign in?", "sign in"] },
   ];
   fs.writeFileSync(dir + "/player.cjs", `
@@ -117,4 +117,10 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", li
   assert.equal(second.status, 0, second.stderr);
   assert.match(read("all/swarm.md"), /- hard: The Save button\. \(2 tries\)/);
   assert.doesNotMatch(read("all/swarm.md"), /words: Sign in/);
+
+  // Neither does one that was cut off halfway.
+  fs.writeFileSync(dir + "/all/G1/small-4/after.json", '{"words": ["Sign');
+  const third = await swarm();
+  assert.equal(third.status, 0, third.stderr);
+  assert.match(read("all/swarm.md"), /- hard: The Save button\. \(2 tries\)/);
 });
