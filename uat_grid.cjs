@@ -41,7 +41,7 @@ function inspect({ layout, colour }) {
   const visible = el => el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
   // Words kept for a screen reader sit in a box of a pixel or so, or off the page until they get the focus.
   const away = r => (r.width <= 2 && r.height <= 2) || r.right <= 0 || r.bottom + scrollY <= 0;
-  const spoken = el => { for (let p = el; p && p !== body; p = p.parentElement) if (getComputedStyle(p).position !== "static" && away(p.getBoundingClientRect())) return true; };
+  const spoken = el => { for (let p = el; p && p !== body; p = p.parentElement) { const s = getComputedStyle(p); if (s.position !== "static" && (s.clipPath === "inset(50%)" || away(p.getBoundingClientRect()))) return true; } };
   // A bar that stays put covers text until you scroll.
   const bar = el => { for (let p = el; p && p !== body; p = p.parentElement) if (/fixed|sticky/.test(getComputedStyle(p).position)) return true; };
   function selector(el) {
@@ -72,16 +72,24 @@ function inspect({ layout, colour }) {
       const rects = [...range.getClientRects()];
       if (!rects.length) continue;
       if (parseFloat(getComputedStyle(el).fontSize) < 13) under13.push(selector(el));
-      for (const r of rects) {
-        const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
-        if (top && !el.contains(top) && !top.contains(el) && (bar(el) || !bar(top))) { covered.push(selector(el)); break; }
-      }
+      // Words further along a box that scrolls are neither cut nor covered: you can get to them.
+      let x = true, y = true, short = false;
+      const ports = [];
       for (let p = el; p && p !== root; p = p.parentElement) {
         const s = getComputedStyle(p), b = p.getBoundingClientRect();
-        if ((/hidden|clip/.test(s.overflowX) && rects.some(r => r.left < b.left-1 || r.right > b.right+1)) ||
-            (/hidden|clip/.test(s.overflowY) && rects.some(r => r.top < b.top-1 || r.bottom > b.bottom+1))) {
-          cut.push(selector(el)); break;
-        }
+        short ||= (x && /hidden|clip/.test(s.overflowX) && rects.some(r => r.left < b.left-1 || r.right > b.right+1)) ||
+          (y && /hidden|clip/.test(s.overflowY) && rects.some(r => r.top < b.top-1 || r.bottom > b.bottom+1));
+        if (/auto|scroll/.test(s.overflowX + s.overflowY)) ports.push(b);
+        x &&= !/auto|scroll/.test(s.overflowX);
+        y &&= !/auto|scroll/.test(s.overflowY);
+      }
+      if (short) cut.push(selector(el));
+      for (const r of rects) {
+        const cx = r.x + r.width / 2, cy = r.y + r.height / 2;
+        if (ports.some(b => cx < b.left || cx > b.right || cy < b.top || cy > b.bottom)) continue;
+        const top = document.elementFromPoint(cx, cy), sheet = top?.closest("dialog,[role=dialog],[aria-modal=true]");
+        // An open dialog is meant to cover the page behind it.
+        if (top && !el.contains(top) && !top.contains(el) && (!sheet || sheet.contains(el)) && (bar(el) || !bar(top))) { covered.push(selector(el)); break; }
       }
     }
   }

@@ -46,7 +46,8 @@ test("grid keeps each cell, joins shared faults and resumes without opening the 
   assert.equal(summary.match(/Look leak/g)?.length, 1);
   assert.equal(summary.match(/Target under 24 px/g)?.length, 1);
   assert.match(summary, /6 could not be opened/);
-  assert.doesNotMatch(summary, /Cut text|Covered text/);
+  assert.deepEqual(summary.match(/Cut text.*/g).map(l => l.split("|").at(-2).trim()), ["#short"]);
+  assert.doesNotMatch(summary, /Covered text/);
   assert.deepEqual(fs.readdirSync(dir + "/first/sheets").sort(), ["Broken.png", "Counter.png"]);
   const source = read(server);
   // Simulate a stop during the last append. Complete lines must stay byte for byte.
