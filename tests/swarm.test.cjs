@@ -45,9 +45,13 @@ test("players try every walk without hearing of the check, and a finished try is
 
   // Only the try without an ending is played again. A player that leaves is not a finding about the app.
   fs.unlinkSync(dir + "/all/G1/small-2/after.json");
+  fs.mkdirSync(dir + "/all/G2/small-3", { recursive: true });
+  fs.writeFileSync(dir + "/all/G2/small-3/notes.txt", "mine");
   const before = read("heard").length;
   assert.equal((await swarm(helper, "--tries", "2")).status, 0);
   assert.equal(read("heard").slice(before).match(/"goal"/g).length, 1);
+  assert.match((await swarm(helper, "--tries", "3", "--walks", "^G2$")).stdout, /holds something else/);
+  assert.equal(read("all/G2/small-3/notes.txt"), "mine");
   const gone = await swarm("true", "--tries", "3", "--walks", "^G1$");
   assert.equal(gone.status, 1);
   assert.match(gone.stdout, /stopped answering/);

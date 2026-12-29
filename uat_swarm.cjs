@@ -34,6 +34,8 @@ const outside = ["open", "walks"]; // verbs for whoever runs the walk, not for t
 const has = (dir, file) => fs.existsSync(path.join(dir, file));
 
 async function attempt(app, goal, dir, options) {
+  // Only a folder that an earlier walk made is cleared away.
+  if (fs.existsSync(dir) && fs.readdirSync(dir).length && !has(dir, "private")) return "its folder holds something else";
   fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const extra = ["look", "size"].flatMap(key => options[key] ? ["--" + key, options[key]] : []);
@@ -63,6 +65,7 @@ async function attempt(app, goal, dir, options) {
       turn = typeof verb !== "string" || !Array.isArray(args) || outside.includes(verb)
         ? { refused: 'Unknown verb. Answer with {"verb": "tap", "args": [195, 85]}.' }
         : view(await body(dir, ...(marks ? ["--marks"] : []), "--", verb, ...args.map(value => String(value).replace(/\s*[\r\n]+\s*/g, " "))));
+      if (has(dir, "result.json") && turn.refused) break; // time ran out while the player was thinking
       if (over.test(turn.refused)) return "the walk broke off after " + verb;
       refusals = turn.refused ? refusals + 1 : 0;
       fs.appendFileSync(path.join(dir, "moves.jsonl"), JSON.stringify({ ...move, refused: turn.refused }) + "\n", { mode: 0o600 });
@@ -85,7 +88,7 @@ function summary(goals, run) {
     "| Walk | Player | Passed | Steps | Taps that did nothing | Went back | How the others ended |", "| --- | --- | --- | --- | --- | --- | --- |"];
   const said = [];
   for (const goal of goals) {
-    const tries = {};
+    const tries = Object.create(null);
     for (const name of fs.readdirSync(path.join(run, goal.id)).sort()) {
       const dir = path.join(run, goal.id, name);
       if (!has(dir, "after.json")) continue;
