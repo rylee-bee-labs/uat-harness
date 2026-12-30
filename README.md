@@ -141,4 +141,6 @@ Read `receipt.md`: a draft of the [offer receipt](docs/offer-receipt.md). It nev
 
 Run `node uat_journey.cjs look FOLDER --out runs/first` on a built folder with `index.html`.
 After an edit, run `node uat_journey.cjs look FOLDER --against runs/first` to compare phone and desktop.
+Look and the grid allow eight seconds for the page and its replies to settle. Look declines an unfinished page.
+The grid keeps a picture labelled “Not measured” for diagnosis.
 Read `report.md` for the changes. Keep `private/` local. See [look options](docs/agent-reference.md#look).

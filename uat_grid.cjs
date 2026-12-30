@@ -9,7 +9,7 @@ const { settings } = require("./lib/body/deck.cjs");
 const { address } = require("./lib/body/hands.cjs");
 const { fixture, guardedPage } = require("./lib/body/fixture.cjs");
 const { save } = require("./lib/body/witness.cjs");
-const { settle } = require("./lib/journey/look-probe.cjs");
+const { watchRequests, settle } = require("./lib/journey/look-probe.cjs");
 const hash = data => createHash("sha256").update(data).digest("hex");
 const events = () => ({ refused: [], failed: [], errors: [] });
 
@@ -137,26 +137,21 @@ async function visit(browser, origin, login, cell) {
       if (location.origin === origin) Object.assign(localStorage, storage);
     }, { origin, storage: { ...login.storage, ...look.storage } });
     await page.addInitScript(watchPaint);
-    const waiting = new Set();   // answers still out; a stream never ends, so it does not count
-    page.on("request", r => {
-      row.requests++;
-      if (!["eventsource", "websocket", "ping", "media"].includes(r.resourceType())) waiting.add(r);
-    });
-    for (const done of ["requestfinished", "requestfailed"]) page.on(done, r => waiting.delete(r));
+    const pending = watchRequests(page);
+    page.on("request", () => row.requests++);
     page.on("response", r => {
-      if (/^text\/event-stream\s*(;|$)/i.test(r.headers()["content-type"])) waiting.delete(r.request());
       if (r.request().isNavigationRequest() && r.frame() === page.mainFrame()) row.status = r.status();
     });
     let png;
     try {
       await page.goto(address(origin, place.path));
-      const still = await settle(page, () => waiting.size);
+      const still = await settle(page, pending);
       if (row.status >= 400) row.reason = "HTTP " + row.status;
       row.settledMs = still ? await page.evaluate(() => performance.now()) : null;
       if (!page.url().startsWith(origin + "/")) throw Error("Left fixture");
       png = await page.screenshot();
-      Object.assign(row, await page.evaluate(inspect, { layout: layout && !row.reason, colour: colour && !row.reason }));
-      if (colour && !row.reason) {
+      if (still) Object.assign(row, await page.evaluate(inspect, { layout: layout && !row.reason, colour: colour && !row.reason }));
+      if (still && colour && !row.reason) {
         await page.evaluate(require("axe-core").source);
         row.axe = await page.evaluate(async () => {
           const { violations } = await axe.run(document, { resultTypes: ["violations"] });
@@ -193,7 +188,7 @@ function report(rows, total, look, size) {
     for (const error of r.errors) add("Page error " + error, "", 1);
     for (const f of r.failed) add("Request failed " + (f.status || f.error), f.path);
     for (const f of r.refused) add("Request refused", f.path);
-    if (r.settledMs === null) add("Still moving");
+    if (r.settledMs === null) { add("Not measured (still loading or moving after 8 seconds)", "", 1); continue; }
     if (r.cls > .1) add("Layout shift over 0.1");
     if (r.layout?.overflowPx > 0) add("Sideways overflow", "html");
     for (const [key, rule] of Object.entries({ under24: "Target under 24 px", under44: "Target under 44 px",
@@ -236,7 +231,7 @@ async function sheets(browser, places, cells, rows, columns) {
   for (const place of places) {
     const pictures = cells.filter(c => c.place === place).map(c => {
       const r = rows.get(c.key);
-      return { label: [place.name, c.look.name, c.size.name, r?.reason].filter(Boolean).join(" / "),
+      return { label: [place.name, c.look.name, c.size.name, r?.reason || (r?.settledMs === null && "Not measured")].filter(Boolean).join(" / "),
         src: r?.picture && fs.readFileSync(r.picture).toString("base64") };
     });
     await page.setContent('<style>body{margin:0;display:grid;background:#ddd;text-align:center;font:bold 18px system-ui}div{padding:8px}img{display:block;margin:6px auto}</style>');

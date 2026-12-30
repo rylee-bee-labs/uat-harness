@@ -115,3 +115,62 @@ test("a page that stood still does not vouch for the page that replaced it", asy
   };
   assert.equal(await settle(page, () => 1), null);
 });
+
+test("late and unfinished answers leave diagnostic pictures, never grid measurements or twins", async t => {
+  fs.mkdirSync("runs", { recursive: true });
+  const dir = fs.mkdtempSync("runs/late-");
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  const app = dir + "/app", out = dir + "/out", server = app + "/uat/serve.cjs";
+  fs.cpSync("fixtures/tiny-app", app, { recursive: true });
+  const read = file => fs.readFileSync(file, "utf8");
+  fs.writeFileSync(app + "/uat/places.json", JSON.stringify([{ name: "Late", path: "/late" }, { name: "Stuck", path: "/stuck" }]));
+  fs.writeFileSync(server, read(server).replace('  res.setHeader("Content-Type", "text/html");',
+    '  if (req.url === "/wait/stuck") return;\n  if (req.url === "/wait/late") return setTimeout(() => res.end("Ready"), 9500);\n$&')
+    .replace("<script>\n", "<script>fetch('/wait' + location.pathname).then(r => r.text()).then(t => document.querySelector('h1').textContent = t);\n"));
+  const runGrid = await run(process.execPath, ["uat_grid.cjs", app, "--run", out, "--looks", "light", "--sizes", "phone"]);
+  assert.equal(runGrid.status, 0, runGrid.stderr);
+  const rows = read(out + "/grid.jsonl").trim().split("\n").map(JSON.parse);
+  assert.equal(rows.length, 2);
+  for (const r of rows) {
+    assert.equal(r.status, 200);
+    assert.equal(r.settledMs, null);
+    assert.ok(fs.existsSync(out + "/" + r.picture));
+    for (const key of ["layout", "axe", "leaks", "cls"]) assert.ok(!(key in r), key);
+  }
+  assert.match(read(out + "/summary.md"), /Not measured.*loading/);
+  assert.doesNotMatch(read(out + "/twins.md"), /Picture/);
+});
+
+test("Look waits on first load and after a press, and refuses an unfinished page", async t => {
+  const { look } = require("../lib/journey/look.cjs");
+  const { chromium } = require("@playwright/test");
+  const response = require("node:http").ServerResponse.prototype;
+  const end = response.end;
+  // Delay only these two reads from Look's own guarded fixture. Keep the identity and guard checks intact.
+  t.mock.method(response, "end", function(...args) {
+    if (this.req.url === "/wait.txt") return;
+    if (this.req.url === "/slow.txt") return setTimeout(() => end.apply(this, args), 1200);
+    return end.apply(this, args);
+  });
+  fs.mkdirSync("runs", { recursive: true });
+  const dir = fs.mkdtempSync("runs/wait-"), dist = dir + "/dist", out = dir + "/out";
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  fs.mkdirSync(dist);
+  fs.writeFileSync(dist + "/slow.txt", "Three new words");
+  fs.writeFileSync(dist + "/wait.txt", "Hidden");
+  const show = name => "fetch('/" + name + ".txt').then(r => r.text()).then(t => document.querySelector('p').textContent = t)";
+  fs.writeFileSync(dist + "/index.html", "<p>Opening</p><button>Begin</button><script>" + show("slow") +
+    ";document.querySelector('button').onclick = () => " + show("wait") + "</script>");
+  fs.writeFileSync(dir + "/walk.json", JSON.stringify([{ see: "Three new words" }, { press: "Begin" }]));
+  await look([dist, "--out", out, "--promise", dir + "/walk.json"], chromium);
+  const sizes = JSON.parse(fs.readFileSync(out + "/summary.json", "utf8")).sizes;
+  for (const s of Object.values(sizes)) {
+    assert.equal(s.words.page, 4);
+    assert.equal(s.promise.status, "NOT MEASURED");
+    assert.equal(s.promise.step, 2);
+    assert.match(s.reasons.promise, /settle/);
+  }
+  fs.writeFileSync(dist + "/index.html", "<p>Opening</p><script>" + show("wait") + "</script>");
+  await assert.rejects(look([dist, "--out", dir + "/stuck"], chromium), /NOT MEASURED.*settle/);
+  assert.equal(fs.existsSync(dir + "/stuck/summary.json"), false);
+});
