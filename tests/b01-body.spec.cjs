@@ -18,7 +18,7 @@ test("B01: a walk can write only to its own short-lived fixture", async ({}, inf
   fs.writeFileSync(server, fs.readFileSync(server, "utf8")
     .replace('res.setHeader("Content-Type"', 'fs.appendFileSync(UAT_STATE_DIR + "/opened", req.url + " " + req.headers["sec-fetch-dest"] + "\\n");\n  $&')
     .replace("<main>", '<img src="' + other + '"><main>')
-    .replace("</main>", '<span id="label">Reminder</span><input aria-labelledby="label"><select aria-label="When" onchange="document.title = value"><option>Today<option>Last week</select></main>'));
+    .replace("</main>", '<span id="label">Reminder</span><input aria-labelledby="label"><select size="1" aria-label="When" onchange="document.title = value"><option>Today<option>Last week</select></main>'));
   const deck = path.join(app, "uat/decks/count.md");
   fs.appendFileSync(deck, "\n## G3 · Keys\nTry the keyboard.\n**Persona:** keyboard-only\n**You'll know it worked when:** the page is open and dark.\n**Oracle:** place\n");
   fs.writeFileSync(path.join(app, "uat/oracles/place"), `#!/usr/bin/env node
@@ -90,13 +90,14 @@ console.log((address === "/" && title === "Counter" && storage.theme === "dark" 
     expect((await cmd("pick", "Today")).stderr).toContain("No list is open.");
     await ok("see", "--marks");
     expect(await ok("tap", "3")).toContain("a list is open: Today | Last week.");
+    expect(await ok("see")).toContain("a list is open: Today | Last week.");
     expect((await cmd("tap", "20", "400")).stderr).toContain("A list is open.");
     expect((await cmd("pick", "Tomorrow")).stderr).toContain("That is not on the list.");
     expect(await ok("pick", "last week")).toContain("\nchanged\n");
     await ok("tap", "20", "400");
     await ok("done", "picked");
-    expect(await ended()).toMatchObject({ steps: 6 });
-    expect(steps()[3].tree).toContain('option "Last week" [selected]');
+    expect(await ended()).toMatchObject({ steps: 7 });
+    expect(steps()[4].tree).toContain('option "Last week" [selected]');
 
     dir = info.outputPath("fail");
     await ok("open", app, "--walk", "G2");
