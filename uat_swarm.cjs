@@ -17,6 +17,15 @@ function dismiss(child) {
   try { process.kill(-child.pid, "SIGKILL"); } catch { /* it already left */ }
 }
 
+// Start a player or a reader. One that can't start says nothing, like one that left.
+function start(command) {
+  const child = spawn(command, { shell: true, detached: true, stdio: ["pipe", "pipe", "inherit"] });
+  child.on("error", () => {});
+  child.stdin.on("error", () => {});
+  active.add(child);
+  return child;
+}
+
 function body(dir, ...args) {
   return new Promise(resolve => execFile(process.execPath, [path.join(__dirname, "uat_body.cjs"), "--run", dir, ...args],
     (error, out, err) => resolve({ failed: !!error, text: (error ? err : out).trim() })));
@@ -41,9 +50,7 @@ async function attempt(app, goal, dir, options) {
   const extra = ["look", "size"].flatMap(key => options[key] ? ["--" + key, options[key]] : []);
   const opened = await body(dir, "open", app, "--walk", goal.id, "--minutes", options.minutes, "--tries-name", path.basename(dir), ...extra);
   if (opened.failed) return opened.text;
-  const child = spawn(options.player, { shell: true, detached: true, stdio: ["pipe", "pipe", "inherit"] });
-  child.stdin.on("error", () => {});
-  active.add(child);
+  const child = start(options.player);
   const lines = readline.createInterface({ input: child.stdout })[Symbol.asyncIterator]();
   const ask = async message => {
     child.stdin.write(JSON.stringify(message) + "\n");
@@ -83,18 +90,17 @@ async function attempt(app, goal, dir, options) {
 // Ask a program one thing. Like a player, it leaves with everything it started when its time is up or the run is stopped.
 function consult(command, message, seconds) {
   return new Promise(resolve => {
-    const child = spawn(command, { shell: true, detached: true, stdio: ["pipe", "pipe", "inherit"] });
-    const late = setTimeout(dismiss, seconds * 1000, child);
+    const child = start(command), late = setTimeout(dismiss, seconds * 1000, child);
     let said = "";
-    active.add(child);
-    child.stdout.setEncoding("utf8").on("data", text => { if ((said += text).length > 1e6) dismiss(child); });
-    child.on("exit", () => dismiss(child));
-    child.on("close", code => {
+    const leave = code => {
       clearTimeout(late);
       active.delete(child);
       resolve(code === 0 ? said : "");
-    });
-    child.stdin.on("error", () => {});
+    };
+    child.stdout.setEncoding("utf8").on("data", text => { if ((said += text).length > 1e6) dismiss(child); });
+    child.on("error", leave);
+    child.on("exit", () => dismiss(child));
+    child.on("close", leave);
     child.stdin.end(JSON.stringify(message) + "\n");
   });
 }
