@@ -80,25 +80,37 @@ async function attempt(app, goal, dir, options) {
   }
 }
 
+// Ask a program one thing. Like a player, it leaves with everything it started when its time is up or the run is stopped.
+function consult(command, message, seconds) {
+  return new Promise(resolve => {
+    const child = spawn(command, { shell: true, detached: true, stdio: ["pipe", "pipe", "inherit"] });
+    const late = setTimeout(dismiss, seconds * 1000, child);
+    let said = "";
+    active.add(child);
+    child.stdout.setEncoding("utf8").on("data", text => { if ((said += text).length > 1e6) dismiss(child); });
+    child.on("exit", () => dismiss(child));
+    child.on("close", code => {
+      clearTimeout(late);
+      active.delete(child);
+      resolve(code === 0 ? said : "");
+    });
+    child.stdin.on("error", () => {});
+    child.stdin.end(JSON.stringify(message) + "\n");
+  });
+}
+
 // An answer in words is compared with the app's own record by a reader: any program that gets one JSON object and
 // answers with one, {"pass": true, "why": "..."}. Without a clear reply the walk stays unknown, and the next run asks again.
 async function readAnswer(dir, options) {
   const file = path.join(dir, "result.json"), result = JSON.parse(fs.readFileSync(file));
-  const { goal, outcome, record, answer } = result;
-  if (options.reader && record && result.verdict === "unknown") {
-    const said = await new Promise(resolve => {
-      const child = execFile("/bin/sh", ["-c", options.reader], { timeout: options.patience * 1000 }, (error, out) => resolve(error ? "" : out));
-      child.stdin.on("error", () => {});
-      child.stdin.end(JSON.stringify({ goal, outcome, record, answer }) + "\n");
-    });
-    try {
-      const { pass, why } = JSON.parse(said);
-      if (typeof pass === "boolean" && typeof why === "string") {
-        Object.assign(result, { verdict: pass ? "pass" : "fail", verified_by: "reader", reason: why });
-        fs.writeFileSync(file, JSON.stringify(result, null, 2) + "\n", { mode: 0o600 });
-      }
-    } catch { /* it stays unknown */ }
-  }
+  const { goal, outcome, record, answer, verdict } = result;
+  if (!options.reader || !record || verdict !== "unknown" || stopped) return verdict;
+  let reply;
+  try { reply = JSON.parse(await consult(options.reader, { goal, outcome, record, answer }, options.patience)); } catch { /* it babbled */ }
+  if (typeof reply?.pass !== "boolean" || typeof reply.why !== "string") return verdict;
+  Object.assign(result, { verdict: reply.pass ? "pass" : "fail", verified_by: "reader", reason: reply.why });
+  fs.writeFileSync(file + ".new", JSON.stringify(result, null, 2) + "\n", { mode: 0o600 });
+  fs.renameSync(file + ".new", file);
   return result.verdict;
 }
 

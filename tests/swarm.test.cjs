@@ -71,14 +71,18 @@ console.log(JSON.stringify({ pass: !!goal && !!outcome && answer.includes(JSON.p
   const swarm = (...args) => run(process.execPath, ["uat_swarm.cjs", dir + "/app", "--run", dir + "/all", "--player", `node ${dir}/player.cjs ${dir}/heard`, "--name", "small", "--walks", "^G1$", "--tries", "1", ...args]);
   const result = () => JSON.parse(fs.readFileSync(dir + "/all/G1/small-1/result.json", "utf8"));
 
-  for (const reader of [[], ["--reader", "false"], ["--reader", "echo maybe"], ["--reader", `echo '{"pass": "yes"}'`]]) {
+  let heard;
+  const stubborn = "trap '' TERM; while :; do sleep 1; done";
+  for (const reader of [[], ["--reader", "false"], ["--reader", "echo maybe"], ["--reader", `echo '{"pass": "yes"}'`], ["--patience", "1", "--reader", stubborn]]) {
     const { status, stderr } = await swarm(...reader);
     assert.equal(status, 0, stderr);
+    heard ??= fs.readFileSync(dir + "/heard", "utf8");
+    assert.equal(fs.readFileSync(dir + "/heard", "utf8"), heard);
     assert.equal(result().verdict, "unknown");
     assert.equal(result().reason, "Waiting for a reader");
   }
-  const heard = fs.readFileSync(dir + "/heard", "utf8");
   assert.doesNotMatch(heard, /"count"|record/);
+  fs.chmodSync(dir + "/all/G1/small-1/result.json", 0o400);
   await swarm("--reader", `node ${dir}/reader.cjs`);
   assert.equal(result().verdict, "pass");
   assert.equal(result().verified_by, "reader");
