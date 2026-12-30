@@ -22,7 +22,7 @@ function body(dir, ...args) {
     (error, out, err) => resolve({ failed: !!error, text: (error ? err : out).trim() })));
 }
 
-// The last four lines of a look are the picture, what changed, the timing and the steps left.
+// A look ends with the picture, what changed, the timing, the steps left and any list that is open.
 function view({ failed, text }) {
   if (failed) return { refused: text };
   const lines = text.split("\n"), at = lines.findLastIndex(line => line.endsWith(".png"));
