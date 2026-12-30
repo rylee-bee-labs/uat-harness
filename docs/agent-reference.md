@@ -195,6 +195,10 @@ It holds `evidence.json` (with the names of controls under 24 px), first and ful
 version, data or promise makes that comparison UNKNOWN. When a page asks for something the copy does not have, or a
 script fails, that comes first under Look at: the page may be unfinished, and so may its numbers. The names are in
 `evidence.json`. Blank or unloaded pages exit 2.
+Look waits up to eight seconds for a stable page with no outstanding reads, excluding streams,
+sockets, pings and media. A timeout on initial load exits 2 without fresh results. A timeout
+after a press or back step leaves the promise NOT MEASURED. Comparisons with an unsettled
+page from an older run are UNKNOWN.
 Findings never change the exit code.
 
 ## Environment variables

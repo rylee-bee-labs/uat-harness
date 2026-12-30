@@ -40,6 +40,7 @@ for (const [key, change] of [
   ["state", s => s.state = "empty"], ["view size", s => s.sizes.phone.view.width++],
   ["browser major version", s => s.engine = "124.0"], ["data", s => s.data_sha256 = "b"],
   ["promise file", s => s.promise_sha256 = "c"],
+  ["page did not settle", s => s.sizes.phone.settled = false],
 ]) {
   test("look comparison is UNKNOWN for a different " + key, () => {
     const old = summary(), now = summary();

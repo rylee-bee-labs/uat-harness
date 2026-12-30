@@ -91,7 +91,8 @@ Keep the folder private. Start with `summary.md`, compare pictures in `sheets/` 
 first screen or explains why it could not open. Layout uses the first look at each size.
 Axe and look leaks use the first size in each look. Missing checks mean unmeasured.
 Bytes count encoded response bodies. A null settling time means text, height or fonts
-did not settle within eight seconds.
+did not settle within eight seconds or a response was still pending. The sheet labels the
+picture “Not measured”. It helps diagnose the delay and stays out of measurements and twins.
 
 ## Add one folder to an app
 
