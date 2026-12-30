@@ -3,6 +3,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const { run } = require("./helpers/run.cjs");
+const { settle } = require("../lib/journey/look-probe.cjs");
 
 test("grid keeps each cell, joins shared faults and resumes without opening the app", async t => {
   fs.mkdirSync("runs", { recursive: true });
@@ -82,4 +83,35 @@ test("grid keeps each cell, joins shared faults and resumes without opening the 
   fs.writeFileSync(server, source.replace("localStorage.theme || ", ""));
   await grid("/one-look", "--places", "Counter", "--sizes", "phone");
   assert.match(read(dir + "/one-look/twins.md"), /Look \(Counter, phone\) dark, light/);
+
+  // A page that stands still while it waits for a slow answer is seen after the answer, not before.
+  fs.writeFileSync(server, source.replace('  res.setHeader("Content-Type", "text/html");',
+    '  if (req.url === "/slow") return setTimeout(() => res.end("Here at last"), 1500);\n$&')
+    .replace("<script>\n", "<script>fetch('/slow').then(r => r.text()).then(t => { document.querySelector('h1').textContent = t; });\n"));
+  await grid("/slow", "--places", "Counter", "--sizes", "phone", "--looks", "light");
+  const slow = JSON.parse(read(dir + "/slow/grid.jsonl"));
+  assert.ok(slow.settledMs > 1500);
+
+  // The same page with its words there from the start, and a stream that never ends: the same picture, soon.
+  fs.writeFileSync(server, source.replace('  res.setHeader("Content-Type", "text/html");',
+    '  if (req.url === "/stream") return res.writeHead(200, { "Content-Type": "text/event-stream" }).write(":\\n");\n$&')
+    .replace("<h1>Counter</h1><p>", "<h1>Here at last</h1><p>").replace("<script>\n", "<script>fetch('/stream');\n"));
+  await grid("/stream", "--places", "Counter", "--sizes", "phone", "--looks", "light");
+  const stream = JSON.parse(read(dir + "/stream/grid.jsonl"));
+  assert.equal(stream.hash, slow.hash);
+  assert.ok(stream.settledMs && stream.settledMs < 5000);
+});
+
+test("a page that stood still does not vouch for the page that replaced it", async t => {
+  t.mock.timers.enable({ apis: ["Date"] });
+  let looks = 0;
+  const page = {
+    waitForLoadState: async () => {},
+    evaluate: async () => {
+      if (!looks++) return true;
+      t.mock.timers.tick(9000);
+      throw Error("Execution context was destroyed");
+    },
+  };
+  assert.equal(await settle(page, () => 1), null);
 });
