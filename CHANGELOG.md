@@ -1,4 +1,5 @@
 # Changelog
+- The grid waits for answers that are still out before it takes a picture.
 - Added a runner that lets any player try every walk several times and writes one page about it.
 - Added a resumable grid of first screens with shared findings and a picture sheet for each place.
 <!-- docsgen:start:changelog -->

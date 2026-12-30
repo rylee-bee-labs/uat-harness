@@ -137,14 +137,19 @@ async function visit(browser, origin, login, cell) {
       if (location.origin === origin) Object.assign(localStorage, storage);
     }, { origin, storage: { ...login.storage, ...look.storage } });
     await page.addInitScript(watchPaint);
-    page.on("request", () => row.requests++);
+    const waiting = new Set();   // answers still out; a stream never ends, so it does not count
+    page.on("request", r => {
+      row.requests++;
+      if (!["eventsource", "websocket", "ping", "media"].includes(r.resourceType())) waiting.add(r);
+    });
+    for (const done of ["requestfinished", "requestfailed"]) page.on(done, r => waiting.delete(r));
     page.on("response", r => {
       if (r.request().isNavigationRequest() && r.frame() === page.mainFrame()) row.status = r.status();
     });
     let png;
     try {
       await page.goto(address(origin, place.path));
-      const still = await settle(page);
+      const still = await settle(page, () => waiting.size);
       if (row.status >= 400) row.reason = "HTTP " + row.status;
       row.settledMs = still ? await page.evaluate(() => performance.now()) : null;
       if (!page.url().startsWith(origin + "/")) throw Error("Left fixture");

@@ -82,4 +82,11 @@ test("grid keeps each cell, joins shared faults and resumes without opening the 
   fs.writeFileSync(server, source.replace("localStorage.theme || ", ""));
   await grid("/one-look", "--places", "Counter", "--sizes", "phone");
   assert.match(read(dir + "/one-look/twins.md"), /Look \(Counter, phone\) dark, light/);
+
+  // A page that stands still while it waits for a slow answer is seen after the answer, not before.
+  fs.writeFileSync(server, source.replace('  res.setHeader("Content-Type", "text/html");',
+    '  if (req.url === "/slow") return setTimeout(() => res.end("Here at last"), 1500);\n$&')
+    .replace("<script>\n", "<script>fetch('/slow').then(r => r.text()).then(t => { document.querySelector('h1').textContent = t; });\n"));
+  await grid("/slow", "--places", "Counter", "--sizes", "phone", "--looks", "light");
+  assert.ok(JSON.parse(read(dir + "/slow/grid.jsonl")).settledMs > 1500);
 });
