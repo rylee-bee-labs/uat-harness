@@ -144,6 +144,7 @@ async function visit(browser, origin, login, cell) {
     });
     for (const done of ["requestfinished", "requestfailed"]) page.on(done, r => waiting.delete(r));
     page.on("response", r => {
+      if (/event-stream/.test(r.headers()["content-type"])) waiting.delete(r.request());
       if (r.request().isNavigationRequest() && r.frame() === page.mainFrame()) row.status = r.status();
     });
     let png;
