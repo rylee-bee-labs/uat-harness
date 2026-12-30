@@ -28,6 +28,7 @@ Append one verb to `node uat_body.cjs` per command.
 | `see` or `see --marks` | Look again. Marks number visible controls and label the run assisted. |
 | `tap X Y` or `tap 7` | Tap a picture point or the last picture's mark. A size without touch uses a mouse click. |
 | `hold X Y` or `drag X Y X2 Y2` | Press and hold, or move while pressed. |
+| `pick "Last week"` | Choose from the list that a tap opened. The look names its choices. |
 | `scroll down 300` | Scroll down, up, left or right. Omit pixels for a partial screen. |
 | `type "words"` or `key Tab` | Type at the current focus or press a key. |
 | `back` or `go /path` | Use browser history. Going back past the first page is refused. Direct paths work only in free exploration. |
