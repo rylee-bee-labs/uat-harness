@@ -8,7 +8,7 @@ const { spawn, execFile } = require("node:child_process");
 const { parseArgs } = require("node:util");
 const { walks, character } = require("./lib/body/deck.cjs");
 
-const usage = 'Use node uat_swarm.cjs APP --run DIR --player "COMMAND" --name NAME [--walks REGEX] [--tries 3] [--jobs 2] [--minutes 30] [--patience 600] [--look NAME] [--size NAME]';
+const usage = 'Use node uat_swarm.cjs APP --run DIR --player "COMMAND" --name NAME [--reader "COMMAND"] [--walks REGEX] [--tries 3] [--jobs 2] [--minutes 30] [--patience 600] [--look NAME] [--size NAME]';
 const active = new Set();
 let stopped = false;
 
@@ -80,6 +80,28 @@ async function attempt(app, goal, dir, options) {
   }
 }
 
+// An answer in words is compared with the app's own record by a reader: any program that gets one JSON object and
+// answers with one, {"pass": true, "why": "..."}. Without a clear reply the walk stays unknown, and the next run asks again.
+async function readAnswer(dir, options) {
+  const file = path.join(dir, "result.json"), result = JSON.parse(fs.readFileSync(file));
+  const { goal, outcome, record, answer } = result;
+  if (options.reader && record && result.verdict === "unknown") {
+    const said = await new Promise(resolve => {
+      const child = execFile("/bin/sh", ["-c", options.reader], { timeout: options.patience * 1000 }, (error, out) => resolve(error ? "" : out));
+      child.stdin.on("error", () => {});
+      child.stdin.end(JSON.stringify({ goal, outcome, record, answer }) + "\n");
+    });
+    try {
+      const { pass, why } = JSON.parse(said);
+      if (typeof pass === "boolean" && typeof why === "string") {
+        Object.assign(result, { verdict: pass ? "pass" : "fail", verified_by: "reader", reason: why });
+        fs.writeFileSync(file, JSON.stringify(result, null, 2) + "\n", { mode: 0o600 });
+      }
+    } catch { /* it stays unknown */ }
+  }
+  return result.verdict;
+}
+
 const middle = numbers => numbers.sort((a, b) => a - b)[numbers.length >> 1];
 const cell = value => String(value ?? "").replaceAll("|", "\\|").replace(/\s+/g, " ").trim();
 
@@ -143,7 +165,7 @@ function summary(goals, run) {
 
 async function main() {
   const text = { type: "string" };
-  const { values, positionals } = parseArgs({ allowPositionals: true, options: { run: text, player: text, name: text, look: text, size: text,
+  const { values, positionals } = parseArgs({ allowPositionals: true, options: { run: text, player: text, name: text, reader: text, look: text, size: text,
     walks: { ...text, default: "." }, tries: { ...text, default: "3" }, jobs: { ...text, default: "2" }, minutes: { ...text, default: "30" }, patience: { ...text, default: "600" } } });
   if (positionals.length !== 1 || !values.run || !values.player || !/^[\w-]+$/.test(values.name || "") ||
     ["tries", "jobs", "minutes", "patience"].some(key => !/^[1-9]\d{0,4}$/.test(values[key]))) throw Error(usage);
@@ -154,14 +176,15 @@ async function main() {
   const queue = [];
   for (let n = 1; n <= Number(values.tries); n++) for (const goal of goals) {
     const dir = path.join(run, goal.id, `${values.name}-${n}`);
-    if (!has(dir, "after.json")) queue.push({ goal, dir });
+    queue.push({ goal, dir });
   }
   let failed = 0;
   await Promise.all(Array.from({ length: Number(values.jobs) }, async () => {
     for (let next; !stopped && (next = queue.shift());) {
-      const wrong = await attempt(app, next.goal, next.dir, values);
+      const walked = has(next.dir, "after.json"), wrong = !walked && await attempt(app, next.goal, next.dir, values);
       if (wrong) failed++;
-      const verdict = wrong || JSON.parse(fs.readFileSync(path.join(next.dir, "result.json"))).verdict;
+      const verdict = wrong || await readAnswer(next.dir, values);
+      if (walked) continue;
       console.log(`${next.goal.id} ${path.basename(next.dir)}: ${verdict}`);
     }
   }));

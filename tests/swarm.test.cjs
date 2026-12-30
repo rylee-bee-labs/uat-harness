@@ -58,6 +58,37 @@ test("players try every walk without hearing of the check, and a finished try is
   assert.match(read("all/swarm.md"), /\| G1 Add one \| small \| 2 of 2 \|/);
 });
 
+test("an answer in words goes to a reader with the app's record, and waits when there is none", async t => {
+  fs.mkdirSync("runs", { recursive: true });
+  const dir = path.resolve(fs.mkdtempSync("runs/swarm-"));
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  fs.cpSync("fixtures/tiny-app", dir + "/app", { recursive: true });
+  fs.writeFileSync(dir + "/app/uat/oracles/count", `#!/bin/sh\necho 'read: {"count": 2}'\n`);
+  fs.writeFileSync(dir + "/player.cjs", player);
+  fs.writeFileSync(dir + "/reader.cjs", `
+const { goal, outcome, record, answer } = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+console.log(JSON.stringify({ pass: !!goal && !!outcome && answer.includes(JSON.parse(record).count), why: "It says " + record }));`);
+  const swarm = (...args) => run(process.execPath, ["uat_swarm.cjs", dir + "/app", "--run", dir + "/all", "--player", `node ${dir}/player.cjs ${dir}/heard`, "--name", "small", "--walks", "^G1$", "--tries", "1", ...args]);
+  const result = () => JSON.parse(fs.readFileSync(dir + "/all/G1/small-1/result.json", "utf8"));
+
+  for (const reader of [[], ["--reader", "false"], ["--reader", "echo maybe"], ["--reader", `echo '{"pass": "yes"}'`]]) {
+    const { status, stderr } = await swarm(...reader);
+    assert.equal(status, 0, stderr);
+    assert.equal(result().verdict, "unknown");
+    assert.equal(result().reason, "Waiting for a reader");
+  }
+  const heard = fs.readFileSync(dir + "/heard", "utf8");
+  assert.doesNotMatch(heard, /"count"|record/);
+  await swarm("--reader", `node ${dir}/reader.cjs`);
+  assert.equal(result().verdict, "pass");
+  assert.equal(result().verified_by, "reader");
+  assert.match(fs.readFileSync(dir + "/all/swarm.md", "utf8"), /\| G1 Add one \| small \| 1 of 1 \|/);
+  // It is settled now, and the walk was played once.
+  await swarm("--reader", `echo '{"pass": false, "why": "Changed my mind"}'`);
+  assert.equal(result().verdict, "pass");
+  assert.equal(fs.readFileSync(dir + "/heard", "utf8"), heard);
+});
+
 test("a player that hangs, will not leave, babbles or skips the look back ends its try, and nothing else", async t => {
   fs.mkdirSync("runs", { recursive: true });
   const dir = path.resolve(fs.mkdtempSync("runs/swarm-"));
