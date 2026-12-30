@@ -8,13 +8,22 @@ const { spawn, execFile } = require("node:child_process");
 const { parseArgs } = require("node:util");
 const { walks, character } = require("./lib/body/deck.cjs");
 
-const usage = 'Use node uat_swarm.cjs APP --run DIR --player "COMMAND" --name NAME [--walks REGEX] [--tries 3] [--jobs 2] [--minutes 30] [--patience 600] [--look NAME] [--size NAME]';
+const usage = 'Use node uat_swarm.cjs APP --run DIR --player "COMMAND" --name NAME [--reader "COMMAND"] [--walks REGEX] [--tries 3] [--jobs 2] [--minutes 30] [--patience 600] [--look NAME] [--size NAME]';
 const active = new Set();
 let stopped = false;
 
 // The player and everything it started.
 function dismiss(child) {
   try { process.kill(-child.pid, "SIGKILL"); } catch { /* it already left */ }
+}
+
+// Start a player or a reader. One that can't start says nothing, like one that left.
+function start(command) {
+  const child = spawn(command, { shell: true, detached: true, stdio: ["pipe", "pipe", "inherit"] });
+  child.on("error", () => {});
+  child.stdin.on("error", () => {});
+  active.add(child);
+  return child;
 }
 
 function body(dir, ...args) {
@@ -41,9 +50,7 @@ async function attempt(app, goal, dir, options) {
   const extra = ["look", "size"].flatMap(key => options[key] ? ["--" + key, options[key]] : []);
   const opened = await body(dir, "open", app, "--walk", goal.id, "--minutes", options.minutes, "--tries-name", path.basename(dir), ...extra);
   if (opened.failed) return opened.text;
-  const child = spawn(options.player, { shell: true, detached: true, stdio: ["pipe", "pipe", "inherit"] });
-  child.stdin.on("error", () => {});
-  active.add(child);
+  const child = start(options.player);
   const lines = readline.createInterface({ input: child.stdout })[Symbol.asyncIterator]();
   const ask = async message => {
     child.stdin.write(JSON.stringify(message) + "\n");
@@ -78,6 +85,39 @@ async function attempt(app, goal, dir, options) {
     dismiss(child);
     if (!has(dir, "result.json")) await body(dir, "giveup", "The player stopped answering.");
   }
+}
+
+// Ask a program one thing. Like a player, it leaves with everything it started when its time is up or the run is stopped.
+function consult(command, message, seconds) {
+  return new Promise(resolve => {
+    const child = start(command), late = setTimeout(dismiss, seconds * 1000, child);
+    let said = "";
+    const leave = code => {
+      clearTimeout(late);
+      active.delete(child);
+      resolve(code === 0 ? said : "");
+    };
+    child.stdout.setEncoding("utf8").on("data", text => { if ((said += text).length > 1e6) dismiss(child); });
+    child.on("error", leave);
+    child.on("exit", () => dismiss(child));
+    child.on("close", leave);
+    child.stdin.end(JSON.stringify(message) + "\n");
+  });
+}
+
+// An answer in words is compared with the app's own record by a reader: any program that gets one JSON object and
+// answers with one, {"pass": true, "why": "..."}. Without a clear reply the walk stays unknown, and the next run asks again.
+async function readAnswer(dir, options) {
+  const file = path.join(dir, "result.json"), result = JSON.parse(fs.readFileSync(file));
+  const { goal, outcome, record, answer, verdict } = result;
+  if (!options.reader || !record || verdict !== "unknown" || stopped) return verdict;
+  let reply;
+  try { reply = JSON.parse(await consult(options.reader, { goal, outcome, record, answer }, options.patience)); } catch { /* it babbled */ }
+  if (typeof reply?.pass !== "boolean" || typeof reply.why !== "string") return verdict;
+  Object.assign(result, { verdict: reply.pass ? "pass" : "fail", verified_by: "reader", reason: reply.why });
+  fs.writeFileSync(file + ".new", JSON.stringify(result, null, 2) + "\n", { mode: 0o600 });
+  fs.renameSync(file + ".new", file);
+  return result.verdict;
 }
 
 const middle = numbers => numbers.sort((a, b) => a - b)[numbers.length >> 1];
@@ -143,7 +183,7 @@ function summary(goals, run) {
 
 async function main() {
   const text = { type: "string" };
-  const { values, positionals } = parseArgs({ allowPositionals: true, options: { run: text, player: text, name: text, look: text, size: text,
+  const { values, positionals } = parseArgs({ allowPositionals: true, options: { run: text, player: text, name: text, reader: text, look: text, size: text,
     walks: { ...text, default: "." }, tries: { ...text, default: "3" }, jobs: { ...text, default: "2" }, minutes: { ...text, default: "30" }, patience: { ...text, default: "600" } } });
   if (positionals.length !== 1 || !values.run || !values.player || !/^[\w-]+$/.test(values.name || "") ||
     ["tries", "jobs", "minutes", "patience"].some(key => !/^[1-9]\d{0,4}$/.test(values[key]))) throw Error(usage);
@@ -154,14 +194,15 @@ async function main() {
   const queue = [];
   for (let n = 1; n <= Number(values.tries); n++) for (const goal of goals) {
     const dir = path.join(run, goal.id, `${values.name}-${n}`);
-    if (!has(dir, "after.json")) queue.push({ goal, dir });
+    queue.push({ goal, dir });
   }
   let failed = 0;
   await Promise.all(Array.from({ length: Number(values.jobs) }, async () => {
     for (let next; !stopped && (next = queue.shift());) {
-      const wrong = await attempt(app, next.goal, next.dir, values);
+      const walked = has(next.dir, "after.json"), wrong = !walked && await attempt(app, next.goal, next.dir, values);
       if (wrong) failed++;
-      const verdict = wrong || JSON.parse(fs.readFileSync(path.join(next.dir, "result.json"))).verdict;
+      const verdict = wrong || await readAnswer(next.dir, values);
+      if (walked) continue;
       console.log(`${next.goal.id} ${path.basename(next.dir)}: ${verdict}`);
     }
   }));

@@ -70,6 +70,15 @@ tries passed, the middle number of steps, and what each player answered. Its las
 the players looked for, found hard and wished for on each walk, the most repeated first. Read a few answers beside the
 hidden checks before you trust a fail: a check can be too strict.
 
+### Let a reader judge what was said
+
+An oracle can check what a walker did. It is a poor judge of what a walker said, because a right answer comes in many
+wordings. Such an oracle prints `read:` and the app's own record, and `--reader "COMMAND"` compares the two. A reader
+is any command. It starts afresh for each answer, gets one JSON object with `goal`, `outcome`, `record` and `answer`,
+and answers with `{ "pass": true, "why": "..." }`. The verdict is kept in `result.json` as `verified_by: "reader"`.
+If the reader fails or babbles, the walk stays unknown. Repeat the command to ask again: no walk is played twice.
+Try a reader on a few right and wrong answers before you trust it.
+
 ## See the whole grid
 
 Run `node uat_grid.cjs APP --run runs/grid --jobs 6` to sign in once and capture every
@@ -151,7 +160,9 @@ Make this file executable. Both endings run it from the app root while the fixtu
 with `UAT_ORIGIN`, `UAT_STATE_DIR`, `UAT_STATE` and the one-line `UAT_ANSWER`. `UAT_PAGE` is JSON with
 the last page's `address`, `title` and device `storage`, and `visited`, every address in the order it was seen,
 or `null` if it couldn't be read. Check the fixture's state independently of the walker's notes. Print exactly one line such as `pass: stored 2`,
-`fail: stored 1` or `unknown: no count available`. Without an oracle, the result is unknown
+`fail: stored 1` or `unknown: no count available`. When the walker had to say something, don't match its words:
+print `read: ` and what is true, such as `read: {"count": 2}`, and let a [reader](#let-a-reader-judge-what-was-said)
+compare the two. Without an oracle, the result is unknown
 and keeps the outcome for a judge. An exhausted budget records which limit ended the attempt.
 
 ## Review the private run
