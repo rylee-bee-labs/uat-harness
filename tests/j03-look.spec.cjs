@@ -36,6 +36,24 @@ test("J03: words that stay hidden once their panel opens are not behind it", asy
   expect(facts.words).toMatchObject({ page: 6, behind: 9 });
 });
 
+test("J03: hidden ancestors and the duration paired with opacity decide which words can appear", async ({ page }) => {
+  await page.setContent(`
+    <button aria-expanded="false" aria-controls="wrapped own hidden">Show</button>
+    <div style="visibility:hidden">
+      <div id="wrapped">Lost <span style="visibility:visible">Found</span></div>
+    </div>
+    <div id="own" style="visibility:hidden">Available</div>
+    <div aria-hidden="true"><div id="hidden">Decoration</div></div>
+    <details><summary>More</summary>
+      <span style="visibility:hidden">Invisible</span>
+      <span style="opacity:0;transition:color 0s,opacity .2s">Fades</span>
+      <span style="opacity:0;transition:color .2s,opacity 0s">Static</span>
+      <span style="opacity:0;transition:transform .2s">Still</span>
+    </details>`);
+  const { text } = (await measure(page, { look: true })).look;
+  expect(text.behind).toEqual(["Found", "Available", "Fades"]);
+});
+
 test("J03: tabs that share one panel hide it only while all of them are closed", async ({ page }) => {
   await page.setContent('<button aria-expanded="true" aria-controls="panel">Cast</button>' +
     '<button aria-expanded="false" aria-controls="panel">Look</button><p id="panel">Shared words</p>');
