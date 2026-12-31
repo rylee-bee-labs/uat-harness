@@ -63,17 +63,18 @@ async function attempt(app, goal, dir, options) {
     } catch { return null; }
   };
   const { text: you, hands } = character(goal.persona);
-  let turn = { goal: goal.text, you, hands, ...view(opened) }, refusals = 0;
+  let turn = { goal: goal.text, you, hands, ...view(opened) }, refusals = 0, why = "the player stopped answering";
   try {
     while (!has(dir, "result.json")) {
-      const move = refusals > 5 ? null : await ask(turn);
-      if (!move || stopped) return "the player stopped answering";
+      if (refusals > 5) return why = "the player was refused six times in a row";
+      const move = await ask(turn);
+      if (!move || stopped) return why;
       const { verb, args = [], marks } = move;
       turn = typeof verb !== "string" || !Array.isArray(args) || outside.includes(verb)
         ? { refused: 'Unknown verb. Answer with {"verb": "tap", "args": [195, 85]}.' }
         : view(await body(dir, ...(marks ? ["--marks"] : []), "--", verb, ...args.map(value => String(value).replace(/\s*[\r\n]+\s*/g, " "))));
       if (has(dir, "result.json") && turn.refused) break; // time ran out while the player was thinking
-      if (over.test(turn.refused)) return "the walk broke off after " + verb;
+      if (over.test(turn.refused)) return why = "the walk broke off after " + verb;
       refusals = turn.refused ? refusals + 1 : 0;
       fs.appendFileSync(path.join(dir, "moves.jsonl"), JSON.stringify({ ...move, refused: turn.refused }) + "\n", { mode: 0o600 });
     }
@@ -83,7 +84,7 @@ async function attempt(app, goal, dir, options) {
   } finally {
     active.delete(child);
     dismiss(child);
-    if (!has(dir, "result.json")) await body(dir, "giveup", "The player stopped answering.");
+    if (!has(dir, "result.json")) await body(dir, "giveup", why[0].toUpperCase() + why.slice(1) + ".");
   }
 }
 

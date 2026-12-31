@@ -104,11 +104,12 @@ test("a player that hangs, will not leave, babbles or skips the look back ends i
     swarm(`tee ${dir}/heard | while read -r _; do echo '{"verb": "fly"}'; done`, "--name", "babbles"),
     swarm(`read -r _; echo '{"verb": "done", "args": ["It says 2."]}'`, "--name", "leaves"),
   ]);
-  for (const [name, end, why] of [["hangs", hangs, /stopped answering/], ["stays", stays, /stopped answering/], ["babbles", babbles, /stopped answering/], ["leaves", leaves, /before looking back/]]) {
+  for (const [name, end, why] of [["hangs", hangs, /stopped answering/], ["stays", stays, /stopped answering/], ["babbles", babbles, /refused six times in a row/], ["leaves", leaves, /before looking back/]]) {
     assert.equal(end.status, 1);
     assert.match(end.stdout, why);
     assert.equal(fs.existsSync(`${dir}/G1/${name}-1/after.json`), false);
     assert.equal(fs.existsSync(`${dir}/G1/${name}-1/result.json`), true);
+    if (name !== "leaves") assert.match(fs.readFileSync(`${dir}/G1/${name}-1/result.json`, "utf8"), why);
   }
   assert.equal(fs.readFileSync(dir + "/heard", "utf8").trim().split("\n").length, 6);
   assert.doesNotMatch((await run("ps", ["-eo", "args"])).stdout, /^sleep 32[12]$/m);
