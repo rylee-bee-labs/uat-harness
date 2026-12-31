@@ -135,8 +135,8 @@ test("a run stopped from the keyboard ends the walk it was in, even in the middl
     "--player", `read -r _; echo '{"verb": "wait", "args": ["4"]}'; touch ${dir}/asked; sleep 324`], { detached: true, stdio: "ignore" });
   const exit = once(child, "exit");
   const late = setTimeout(() => process.kill(-child.pid, "SIGKILL"), 60000);
+  t.after(() => clearTimeout(late));
   while (!fs.existsSync(dir + "/asked") && child.exitCode === null && !child.signalCode) await sleep(50);
-  clearTimeout(late);
   await sleep(1000);
   process.kill(-child.pid, "SIGINT");
   assert.deepEqual(await exit, [1, null]);
@@ -157,12 +157,17 @@ Date.now = () => begin + (now() - begin) * 60;
 child.execFile = (file, args, ...rest) => {
   if (!args.includes("giveup")) return execFile(file, args, ...rest);
   const done = rest.pop(), { timeout = 0, ...options } = rest[0] || {};
+  require("node:fs").appendFileSync(${JSON.stringify(dir + "/asks")}, JSON.stringify([Date.now(), timeout]) + "\\n");
   return asked++ ? execFile("sleep", ["325"], { ...options, timeout: timeout / 60 }, done) : execFile("sh", ["-c", "echo Busy >&2; exit 1"], done);
 };`);
   const swarm = await run(process.execPath, ["-r", dir + "/fast.cjs", "uat_swarm.cjs", "fixtures/tiny-app", "--run", dir + "/all", "--walks", "^G1$", "--tries", "1", "--minutes", "1", "--name", "small", "--player", "true"], { timeout: 30000 });
   await run(process.execPath, ["uat_body.cjs", "--run", dir + "/all/G1/small-1", "giveup", "The test is over."]);
   assert.equal(swarm.status, 1);
   assert.match(swarm.stderr, /^G1 small-1: the walk could not be ended\. Busy$/m);
+  // Each asking gets what is left of the same ninety seconds.
+  const [[first, whole], [second, left], ...more] = fs.readFileSync(dir + "/asks", "utf8").trim().split("\n").map(line => JSON.parse(line));
+  assert.deepEqual(more, []);
+  for (const [name, off] of [["whole", whole - 90000], ["left", second + left - first - 90000]]) assert.ok(Math.abs(off) < 3000, `${name} is ${off} ms off`);
   assert.doesNotMatch((await run("ps", ["-eo", "args"])).stdout, /^sleep 325$/m);
 });
 
