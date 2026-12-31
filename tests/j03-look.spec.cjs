@@ -25,10 +25,11 @@ test("J03: clipping, disclosure bodies, names and hidden words", async ({ page }
 
 test("J03: words that stay hidden once their panel opens are not behind it", async ({ page }) => {
   await page.setContent('<details><summary>One</summary><p>Two</p><p hidden>Never</p><p style="opacity:0">Never</p><p style="opacity:0;transition:opacity .2s">Fades</p><p style="opacity:0;transition:color .2s">Never</p><p style="opacity:0;transition:color .2s,opacity 0s">Never</p>' +
-    '<div style="visibility:hidden">Never<p style="visibility:visible">Shown</p></div><p style="position:absolute;width:1px;height:1px;overflow:hidden">Never</p><span style="width:1px;height:1px;overflow:hidden">Inline</span><div aria-hidden="true"><b>Decoration</b></div></details>' +
+    '<div style="visibility:hidden">Never<p style="visibility:visible">Shown</p></div><p style="position:absolute;width:1px;height:1px;overflow:hidden">Never</p><p style="width:1px;height:1px;overflow:clip">Never</p><span style="width:1px;height:1px;overflow:hidden">Inline</span><div aria-hidden="true"><b>Decoration</b></div></details>' +
     '<button aria-expanded="false" aria-controls="panel">Three</button><div id="panel" hidden style="overflow:hidden"><p>Four</p><p style="display:none">Never</p>' +
     '<button aria-expanded="false" aria-controls="inner">Five</button><p id="inner" hidden aria-hidden="true">Six</p></div>' +
-    '<button aria-expanded="false" aria-controls="veil">Menu</button><div id="veil" style="visibility:hidden">Seven<p>Eight</p></div>');
+    '<button aria-expanded="false" aria-controls="veil">Menu</button><div id="veil" style="visibility:hidden">Seven<p>Eight</p></div>' +
+    '<div hidden><details><summary>Never</summary>Never</details><button aria-expanded="false" aria-controls="shut">Never</button><p id="shut" hidden>Never</p></div>');
   const { facts, text } = (await measure(page, { look: true })).look;
   expect(text.behind).toEqual(["Two", "Fades", "Shown", "Inline", "Four", "Five", "Six", "Seven", "Eight"]);
   expect(facts.words).toMatchObject({ page: 3, behind: 9 });
