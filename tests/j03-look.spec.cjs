@@ -155,14 +155,16 @@ test("J03: a press step uses a plain button on the local copy and counts the wri
   }
 });
 
-test("J03: what a killed run left behind does not block the next one", async ({}, info) => {
-  const dist = info.outputPath("build"), out = info.outputPath("result"), stage = path.join(out, ".staging");
+test("J03: a run neither stops at nor touches what another run in the same folder has staged", async ({}, info) => {
+  const dist = info.outputPath("build"), out = info.outputPath("result"), theirs = path.join(out, ".staging", "private", "phone.png");
   fs.mkdirSync(dist, { recursive: true });
   fs.writeFileSync(path.join(dist, "index.html"), '<meta name="viewport" content="width=device-width"><p>Books</p>');
-  fs.mkdirSync(path.join(stage, "private"), { recursive: true });
-  const res = await run(process.execPath, ["uat_journey.cjs", "look", dist, "--out", out]);
-  expect(res.status, res.stderr).toBe(0);
-  expect(fs.existsSync(stage)).toBe(false);
+  fs.mkdirSync(path.dirname(theirs), { recursive: true });
+  fs.writeFileSync(theirs, "theirs");
+  const both = await Promise.all([1, 2].map(() => run(process.execPath, ["uat_journey.cjs", "look", dist, "--out", out])));
+  for (const res of both) expect(res.status, res.stderr).toBe(0);
+  expect(fs.readFileSync(theirs, "utf8")).toBe("theirs");
+  expect(fs.readdirSync(out).filter(name => name.startsWith("."))).toEqual([".staging"]);
 });
 
 test("J03: a page that could not finish loading says so first", async ({}, info) => {

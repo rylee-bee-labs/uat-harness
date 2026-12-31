@@ -9,6 +9,7 @@ const { obscured } = require("../lib/body/witness.cjs");
 
 test("B01: only words a person could have read are called cut or covered, each once", async ({ page }) => {
   await page.setContent('<span style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap">For a screen reader</span>' +
+    '<p style="clip-path:inset(50%);width:40px;overflow:hidden;white-space:nowrap">Clipped away where it stands</p>' +
     '<p style="opacity:0;width:40px;overflow:hidden;white-space:nowrap">Faded all the way out</p>' +
     '<p style="width:40px;overflow:hidden;white-space:nowrap">Cut off at the edge</p>' +
     '<div style="position:relative;width:60px"><b>Under a sheet, on several lines</b><i style="position:absolute;inset:0;background:white"></i></div>');

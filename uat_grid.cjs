@@ -41,7 +41,7 @@ function inspect({ layout, colour }) {
   const visible = el => el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
   // Words kept for a screen reader sit in a box of a pixel or so, or off the page until they get the focus.
   const away = r => (r.width <= 2 && r.height <= 2) || r.right <= 0 || r.bottom + scrollY <= 0;
-  const spoken = el => { for (let p = el; p && p !== body; p = p.parentElement) { const s = getComputedStyle(p); if (s.position !== "static" && (s.clipPath === "inset(50%)" || away(p.getBoundingClientRect()))) return true; } };
+  const spoken = el => { for (let p = el; p && p !== body; p = p.parentElement) { const s = getComputedStyle(p); if (s.clipPath === "inset(50%)" || (s.position !== "static" && away(p.getBoundingClientRect()))) return true; } };
   // A bar that stays put covers text until you scroll.
   const bar = el => { for (let p = el; p && p !== body; p = p.parentElement) if (/fixed|sticky/.test(getComputedStyle(p).position)) return true; };
   function selector(el) {

@@ -27,7 +27,8 @@ require("node:http").createServer((req, res) => {
     <main><h1>Counter</h1><p>${count}</p><button>Add one</button><div id="extra"><button>More</button><p id="short">Words that run out of room</p>
       <div id="box"><div tabindex="0" role="region" aria-label="Notes">One<br>Two<br>Three<br>Four</div></div></div>
       <span style="position:absolute;width:1px;height:1px;overflow:hidden">Said, not shown</span>
-      <span style="position:absolute;inset:0;clip-path:inset(50%);pointer-events:none">Said over the top</span></main>
+      <span style="position:absolute;inset:0;clip-path:inset(50%);pointer-events:none">Said over the top</span>
+      <p style="width:40px;height:16px;margin:0;overflow:hidden;white-space:nowrap;clip-path:inset(50%)">Said where it stands</p></main>
     <script>
       document.querySelector('button').onclick = async () => {
         const response = await fetch('/add', {method:'POST'});
