@@ -3,6 +3,9 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { spawn } = require("node:child_process");
+const { once } = require("node:events");
+const { setTimeout: sleep } = require("node:timers/promises");
 const { run } = require("./helpers/run.cjs");
 
 // Adds one, tries a verb that does not exist, then answers. Gives up when asked to go below zero.
@@ -29,9 +32,10 @@ test("players try every walk without hearing of the check, and a finished try is
   const swarm = (command, ...args) => run(process.execPath, ["uat_swarm.cjs", "fixtures/tiny-app", "--run", dir + "/all", "--player", command, "--name", "small", ...args]);
   const helper = `node ${dir}/player.cjs ${dir}/heard`;
 
-  const first = await swarm(helper, "--tries", "2");
+  const first = await swarm(helper, "--tries", "2", "--minutes", "7");
   assert.equal(first.status, 0, first.stderr);
   for (const n of [1, 2]) {
+    assert.equal(json(`all/G1/small-${n}/result.json`).minutes, 7);
     assert.equal(json(`all/G1/small-${n}/result.json`).verdict, "pass");
     assert.equal(json(`all/G2/small-${n}/result.json`).end, "giveup");
     assert.deepEqual(json(`all/G1/small-${n}/after.json`), { hard: "nothing" });
@@ -72,8 +76,9 @@ console.log(JSON.stringify({ pass: !!goal && !!outcome && answer.includes(JSON.p
   const result = () => JSON.parse(fs.readFileSync(dir + "/all/G1/small-1/result.json", "utf8"));
 
   let heard;
-  const stubborn = "trap '' TERM; while :; do sleep 1; done";
-  for (const reader of [[], ["--reader", "false"], ["--reader", "echo maybe"], ["--reader", `echo '{"pass": "yes"}'`], ["--patience", "1", "--reader", stubborn]]) {
+  const stubborn = "trap '' TERM; while :; do sleep 323; done";
+  fs.writeFileSync(dir + "/long", " ".repeat(1e6) + '{"pass": true, "why": "At length"}');
+  for (const reader of [[], ["--reader", "false"], ["--reader", "echo maybe"], ["--reader", `echo '{"pass": "yes"}'`], ["--reader", `cat ${dir}/long`], ["--patience", "1", "--reader", stubborn]]) {
     const { status, stderr } = await swarm(...reader);
     assert.equal(status, 0, stderr);
     heard ??= fs.readFileSync(dir + "/heard", "utf8");
@@ -81,11 +86,17 @@ console.log(JSON.stringify({ pass: !!goal && !!outcome && answer.includes(JSON.p
     assert.equal(result().verdict, "unknown");
     assert.equal(result().reason, "Waiting for a reader");
   }
+  assert.doesNotMatch((await run("ps", ["-eo", "args"])).stdout, /^sleep 323$/m);
   assert.doesNotMatch(heard, /"count"|record/);
+  const waiting = fs.readFileSync(dir + "/all/G1/small-1/result.json");
+  const refused = await swarm("--reader", `echo '{"pass": false, "why": "It says 3"}'`);
+  assert.equal(refused.status, 0, refused.stderr);
+  assert.deepEqual([result().verdict, result().verified_by, result().reason], ["fail", "reader", "It says 3"]);
+  fs.writeFileSync(dir + "/all/G1/small-1/result.json", waiting);
   fs.chmodSync(dir + "/all/G1/small-1/result.json", 0o400);
-  await swarm("--reader", `node ${dir}/reader.cjs`);
-  assert.equal(result().verdict, "pass");
-  assert.equal(result().verified_by, "reader");
+  const passed = await swarm("--reader", `node ${dir}/reader.cjs`);
+  assert.equal(passed.status, 0, passed.stderr);
+  assert.deepEqual([result().verdict, result().verified_by, result().reason], ["pass", "reader", 'It says {"count": 2}']);
   assert.match(fs.readFileSync(dir + "/all/swarm.md", "utf8"), /\| G1 Add one \| small \| 1 of 1 \|/);
   // It is settled now, and the walk was played once.
   await swarm("--reader", `echo '{"pass": false, "why": "Changed my mind"}'`);
@@ -114,6 +125,50 @@ test("a player that hangs, will not leave, babbles or skips the look back ends i
   assert.equal(fs.readFileSync(dir + "/heard", "utf8").trim().split("\n").length, 6);
   assert.doesNotMatch((await run("ps", ["-eo", "args"])).stdout, /^sleep 32[12]$/m);
   for (const wrong of [["--jobs", "0"], ["--tries", "1.5"], ["--patience", "soon"]]) assert.match((await swarm("true", "--name", "x", ...wrong)).stderr, /^Use node uat_swarm/);
+});
+
+test("a run stopped from the keyboard ends the walk it was in, even in the middle of a step", async t => {
+  fs.mkdirSync("runs", { recursive: true });
+  const dir = path.resolve(fs.mkdtempSync("runs/swarm-"));
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  const child = spawn(process.execPath, ["uat_swarm.cjs", "fixtures/tiny-app", "--run", dir, "--walks", "^G1$", "--tries", "1", "--minutes", "1", "--name", "small",
+    "--player", `read -r _; echo '{"verb": "wait", "args": ["4"]}'; touch ${dir}/asked; sleep 324`], { detached: true, stdio: "ignore" });
+  const exit = once(child, "exit");
+  const late = setTimeout(() => process.kill(-child.pid, "SIGKILL"), 60000);
+  t.after(() => clearTimeout(late));
+  while (!fs.existsSync(dir + "/asked") && child.exitCode === null && !child.signalCode) await sleep(50);
+  await sleep(1000);
+  process.kill(-child.pid, "SIGINT");
+  assert.deepEqual(await exit, [1, null]);
+  assert.equal(JSON.parse(fs.readFileSync(dir + "/G1/small-1/result.json", "utf8")).end, "giveup");
+  assert.equal(fs.existsSync(dir + "/G1/small-1/body.sock"), false);
+  assert.doesNotMatch((await run("ps", ["-eo", "args"])).stdout, /^sleep 324$/m);
+});
+
+test("a walk that will not end is asked for a minute and a half, then named", async t => {
+  fs.mkdirSync("runs", { recursive: true });
+  const dir = path.resolve(fs.mkdtempSync("runs/swarm-"));
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  // The walk is busy the first time and says nothing at all the second. The clock runs sixty times as fast.
+  fs.writeFileSync(dir + "/fast.cjs", `
+const child = require("node:child_process"), { execFile } = child, { now } = Date, begin = now();
+let asked = 0;
+Date.now = () => begin + (now() - begin) * 60;
+child.execFile = (file, args, ...rest) => {
+  if (!args.includes("giveup")) return execFile(file, args, ...rest);
+  const done = rest.pop(), { timeout = 0, ...options } = rest[0] || {};
+  require("node:fs").appendFileSync(${JSON.stringify(dir + "/asks")}, JSON.stringify([Date.now(), timeout]) + "\\n");
+  return asked++ ? execFile("sleep", ["325"], { ...options, timeout: timeout / 60 }, done) : execFile("sh", ["-c", "echo Busy >&2; exit 1"], done);
+};`);
+  const swarm = await run(process.execPath, ["-r", dir + "/fast.cjs", "uat_swarm.cjs", "fixtures/tiny-app", "--run", dir + "/all", "--walks", "^G1$", "--tries", "1", "--minutes", "1", "--name", "small", "--player", "true"], { timeout: 30000 });
+  await run(process.execPath, ["uat_body.cjs", "--run", dir + "/all/G1/small-1", "giveup", "The test is over."]);
+  assert.equal(swarm.status, 1);
+  assert.match(swarm.stderr, /^G1 small-1: the walk could not be ended\. Busy$/m);
+  // Each asking gets what is left of the same ninety seconds.
+  const [[first, whole], [second, left], ...more] = fs.readFileSync(dir + "/asks", "utf8").trim().split("\n").map(line => JSON.parse(line));
+  assert.deepEqual(more, []);
+  for (const [name, off] of [["whole", whole - 90000], ["left", second + left - first - 90000]]) assert.ok(Math.abs(off) < 3000, `${name} is ${off} ms off`);
+  assert.doesNotMatch((await run("ps", ["-eo", "args"])).stdout, /^sleep 325$/m);
 });
 
 test("the report gathers what players said per walk, in plain words and by count", async t => {
@@ -147,11 +202,18 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", li
   assert.match(report, /## What they said\n\n\*\*G1 Add one\*\*\n\n- hard: The Save button\. \(2 tries\)\n- wish: Undo \(1 try\)\n- looked_for: Sign in\? \(1 try\)\n- words: Sign in\? \(1 try\)\n/);
   assert.doesNotMatch(report.split("## What they said")[1], /nothing|none|42|true|\(1 tries\)/i);
 
+  // Half the tries took fewer steps than the middle and half took more.
+  for (const [i, steps] of [20, 3, 6, 4].entries()) {
+    const file = `${dir}/all/G1/small-${i + 1}/result.json`;
+    fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, "utf8")), steps }));
+  }
+
   // An after.json that is not an object is left out rather than breaking the page.
   fs.writeFileSync(dir + "/all/G1/small-4/after.json", '["Sign in?"]');
   const second = await swarm();
   assert.equal(second.status, 0, second.stderr);
   assert.match(read("all/swarm.md"), /- hard: The Save button\. \(2 tries\)/);
+  assert.match(read("all/swarm.md"), /\| small \| 4 of 4 \| 5 \|/);
   assert.doesNotMatch(read("all/swarm.md"), /words: Sign in/);
 
   // Neither does one that was cut off halfway.

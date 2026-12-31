@@ -6,6 +6,7 @@ const path = require("node:path");
 const readline = require("node:readline");
 const { spawn, execFile } = require("node:child_process");
 const { parseArgs } = require("node:util");
+const { setTimeout: sleep } = require("node:timers/promises");
 const { walks, character } = require("./lib/body/deck.cjs");
 
 const usage = 'Use node uat_swarm.cjs APP --run DIR --player "COMMAND" --name NAME [--reader "COMMAND"] [--walks REGEX] [--tries 3] [--jobs 2] [--minutes 30] [--patience 600] [--look NAME] [--size NAME]';
@@ -26,8 +27,8 @@ function start(command) {
   return child;
 }
 
-function body(dir, ...args) {
-  return new Promise(resolve => execFile(process.execPath, [path.join(__dirname, "uat_body.cjs"), "--run", dir, ...args],
+function body(dir, args, timeout = 0) {
+  return new Promise(resolve => execFile(process.execPath, [path.join(__dirname, "uat_body.cjs"), "--run", dir, ...args], { timeout, killSignal: "SIGKILL" },
     (error, out, err) => resolve({ failed: !!error, text: (error ? err : out).trim() })));
 }
 
@@ -48,7 +49,7 @@ async function attempt(app, goal, dir, options) {
   fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const extra = ["look", "size"].flatMap(key => options[key] ? ["--" + key, options[key]] : []);
-  const opened = await body(dir, "open", app, "--walk", goal.id, "--minutes", options.minutes, "--tries-name", path.basename(dir), ...extra);
+  const opened = await body(dir, ["open", app, "--walk", goal.id, "--minutes", options.minutes, "--tries-name", path.basename(dir), ...extra]);
   if (opened.failed) return opened.text;
   const child = start(options.player);
   const lines = readline.createInterface({ input: child.stdout })[Symbol.asyncIterator]();
@@ -72,7 +73,7 @@ async function attempt(app, goal, dir, options) {
       const { verb, args = [], marks } = move;
       turn = typeof verb !== "string" || !Array.isArray(args) || outside.includes(verb)
         ? { refused: 'Unknown verb. Answer with {"verb": "tap", "args": [195, 85]}.' }
-        : view(await body(dir, ...(marks ? ["--marks"] : []), "--", verb, ...args.map(value => String(value).replace(/\s*[\r\n]+\s*/g, " "))));
+        : view(await body(dir, [...(marks ? ["--marks"] : []), "--", verb, ...args.map(value => String(value).replace(/\s*[\r\n]+\s*/g, " "))]));
       if (has(dir, "result.json") && turn.refused) break; // time ran out while the player was thinking
       if (over.test(turn.refused)) return why = "the walk broke off after " + verb;
       refusals = turn.refused ? refusals + 1 : 0;
@@ -84,7 +85,19 @@ async function attempt(app, goal, dir, options) {
   } finally {
     active.delete(child);
     dismiss(child);
-    if (!has(dir, "result.json")) await body(dir, "giveup", why[0].toUpperCase() + why.slice(1) + ".");
+    // A step may still be running when a run is stopped. The longest is a minute's wait, and the walk ends after it.
+    const end = Date.now() + 90000;
+    for (let said = ""; !has(dir, "result.json");) {
+      const left = end - Date.now();
+      if (left <= 0) {
+        console.error(`${goal.id} ${path.basename(dir)}: the walk could not be ended. ${said}`);
+        break;
+      }
+      const { failed, text } = await body(dir, ["giveup", why[0].toUpperCase() + why.slice(1) + "."], left);
+      if (!failed || over.test(text)) break;
+      said = text || said;
+      await sleep(Math.min(500, Math.max(0, end - Date.now())));
+    }
   }
 }
 
@@ -96,7 +109,7 @@ function consult(command, message, seconds) {
     const leave = code => {
       clearTimeout(late);
       active.delete(child);
-      resolve(code === 0 ? said : "");
+      resolve(code === 0 && said.length <= 1e6 ? said : "");
     };
     child.stdout.setEncoding("utf8").on("data", text => { if ((said += text).length > 1e6) dismiss(child); });
     child.on("error", leave);
@@ -121,7 +134,10 @@ async function readAnswer(dir, options) {
   return result.verdict;
 }
 
-const middle = numbers => numbers.sort((a, b) => a - b)[numbers.length >> 1];
+function middle(numbers) {
+  numbers.sort((a, b) => a - b);
+  return (numbers[(numbers.length - 1) >> 1] + numbers[numbers.length >> 1]) / 2;
+}
 const cell = value => String(value ?? "").replaceAll("|", "\\|").replace(/\s+/g, " ").trim();
 
 const saidKeys = ["looked_for", "words", "wrong", "hard", "wish"];

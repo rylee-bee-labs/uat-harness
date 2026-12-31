@@ -26,7 +26,15 @@ test("B01: a walk can write only to its own short-lived fixture", async ({}, inf
   fs.cpSync("fixtures/tiny-app", app, { recursive: true });
   const server = path.join(app, "uat/serve.cjs");
   fs.writeFileSync(server, fs.readFileSync(server, "utf8")
-    .replace('res.setHeader("Content-Type"', 'fs.appendFileSync(UAT_STATE_DIR + "/opened", req.url + " " + req.headers["sec-fetch-dest"] + "\\n");\n  $&')
+    .replace('res.setHeader("Content-Type"', 'fs.appendFileSync(UAT_STATE_DIR + "/opened", [req.url, req.headers["sec-fetch-dest"], req.headers["sec-fetch-mode"]].join(" ") + "\\n");\n  $&')
+    .replace("<script>\n", `<script>
+      let down;
+      onpointerdown = e => { down = e; };
+      const saw = (hand, e, { clientX, clientY } = e) => fetch(["/saw", hand, e.timeStamp - down.timeStamp > 600 ? "held" : "quick", down.x, down.y, clientX, clientY].join("/"));
+      onpointerup = e => { if (e.pointerType === "mouse") saw("mouse", e); };
+      ontouchend = e => saw("touch", e, e.changedTouches[0]); // a finger that scrolls the page never comes up as a pointer
+      onwheel = e => fetch("/saw/wheel/" + Math.sign(e.deltaY));
+`)
     .replace("<main>", '<img src="' + other + '"><main>')
     .replace("</main>", '<span id="label">Reminder</span><input aria-labelledby="label"><select size="1" aria-label="When" onchange="document.title = value"><option>Today<option>Last week</select></main>'));
   const deck = path.join(app, "uat/decks/count.md");
@@ -43,6 +51,8 @@ console.log((address === "/" && title === "Counter" && storage.theme === "dark" 
     return reply.stdout.trim();
   }
   const read = file => fs.readFileSync(path.join(dir, file), "utf8");
+  const opened = () => read("private/" + fs.readdirSync(path.join(dir, "private")).find(name => name.startsWith("state-")) + "/opened");
+  const saw = () => opened().match(/(?<=\/saw\/)\S+/g);
   const steps = () => read("steps.jsonl").trim().split("\n").map(s => JSON.parse(s));
   async function ended() {
     const [first] = steps();
@@ -60,8 +70,7 @@ console.log((address === "/" && title === "Counter" && storage.theme === "dark" 
     expect((await cmd("back")).stderr).toContain("Back would close the app.");
     expect((await cmd("go", "//" + new URL(other).host)).status).toBe(1);
     await ok("go", "/next");
-    const [state] = fs.readdirSync(path.join(dir, "private")).filter(name => name.startsWith("state-"));
-    expect(read("private/" + state + "/opened")).toBe("/ document\n/start document\n/next document\n");
+    expect(opened()).toBe("/ document navigate\n/start document navigate\n/next document navigate\n");
     await ok("back");
     await ok("see", "--marks");
     await ok("tap", "2");
@@ -123,6 +132,10 @@ console.log((address === "/" && title === "Counter" && storage.theme === "dark" 
 
     dir = info.outputPath("giveup");
     await ok("open", app, "--walk", "G1", "--size", "desk");
+    await ok("hold", "20", "400");
+    await ok("drag", "20", "400", "20", "200");
+    await ok("scroll", "up", "50");
+    expect(saw()).toEqual(["mouse/held/20/400/20/400", "mouse/quick/20/400/20/200", "wheel/-1"]);
     await ok("giveup", "stuck");
     expect(await ended()).toMatchObject({ verdict: "fail", verified_by: "oracle", end: "giveup" });
 
@@ -133,17 +146,37 @@ console.log((address === "/" && title === "Counter" && storage.theme === "dark" 
     await ok("scroll", "down");
     await ok("wait", "0.1");
     await ok("tap", "20", "400");
+    expect(saw()).toEqual(["touch/held/20/400/20/400", "touch/quick/20/400/20/200", "wheel/1", "touch/quick/20/400/20/400"]);
     for (let i = 7; i <= 18; i++) await ok("see");
     expect(await ok("see")).toContain("1 step left");
     expect(await ok("see")).toContain("0 steps left");
     expect(await ended()).toMatchObject({ verdict: "steps exhausted", steps: 20, unchangedTaps: 1 });
 
-    dir = info.outputPath("wrong-nonce");
-    fs.writeFileSync(server, fs.readFileSync(server, "utf8").replace("nonce: UAT_NONCE", 'nonce: "wrong"'));
-    const refused = await cmd("open", app, "--walk", "G1");
-    expect(refused.status).toBe(1);
-    expect(refused.stderr).toContain("NOT RUN");
-    expect(fs.readdirSync(path.join(dir, "private"))).toEqual([]);
+    dir = info.outputPath("minutes");
+    await ok("open", app, "--walk", "G1", "--minutes", "0.05");
+    await ok("hold", "20", "400");
+    expect(saw()).toEqual(["touch/held/20/400/20/400"]);
+    await expect.poll(() => fs.existsSync(path.join(dir, "result.json"))).toBe(true);
+    await expect.poll(() => fs.existsSync(path.join(dir, "body.sock"))).toBe(false);
+    expect(await ended()).toMatchObject({ verdict: "minutes exhausted", verified_by: "limit", minutes: 0.05 });
+
+    // None of these may leave a scratch folder or an app behind.
+    async function notRun(name, ...args) {
+      dir = info.outputPath(name);
+      const refused = await cmd("open", app, "--walk", "G1", ...args);
+      expect(refused.status).toBe(1);
+      expect(refused.stderr).toContain("NOT RUN");
+      expect(fs.readdirSync(path.join(dir, "private"))).toEqual([]);
+    }
+    await notRun("no-minutes", "--minutes", "0");
+    const pid = path.join(app, "pid");
+    fs.writeFileSync(server, fs.readFileSync(server, "utf8").replace("nonce: UAT_NONCE", 'nonce: "wrong"') +
+      "\nfs.writeFileSync(" + JSON.stringify(pid) + ", String(process.pid));");
+    await notRun("wrong-nonce");
+    expect(() => process.kill(Number(fs.readFileSync(pid, "utf8")), 0)).toThrow("ESRCH");
+    const settings = path.join(app, "uat/settings.json");
+    fs.writeFileSync(settings, fs.readFileSync(settings, "utf8").replace('["node"', '["node\\u0000"'));
+    await notRun("no-start");
   } finally {
     decoy.close();
     if (dir && fs.existsSync(path.join(dir, "body.sock"))) await cmd("giveup", "test cleanup");

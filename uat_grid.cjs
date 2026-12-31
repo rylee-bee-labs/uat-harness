@@ -10,6 +10,7 @@ const { address } = require("./lib/body/hands.cjs");
 const { fixture, guardedPage } = require("./lib/body/fixture.cjs");
 const { save } = require("./lib/body/witness.cjs");
 const { watchRequests, settle } = require("./lib/journey/look-probe.cjs");
+const axeSource = fs.readFileSync(require.resolve("axe-core/axe.min.js"), "utf8");
 const hash = data => createHash("sha256").update(data).digest("hex");
 const events = () => ({ refused: [], failed: [], errors: [] });
 
@@ -152,7 +153,7 @@ async function visit(browser, origin, login, cell) {
       png = await page.screenshot();
       if (still) Object.assign(row, await page.evaluate(inspect, { layout: layout && !row.reason, colour: colour && !row.reason }));
       if (still && colour && !row.reason) {
-        await page.evaluate(require("axe-core").source);
+        await page.evaluate(axeSource);
         row.axe = await page.evaluate(async () => {
           const { violations } = await axe.run(document, { resultTypes: ["violations"] });
           return violations.map(v => ({ rule: v.id, impact: v.impact, count: v.nodes.length,
@@ -310,11 +311,10 @@ async function main() {
   function finish() {
     return closing ??= (async () => {
       clearInterval(progress);
-      try { await Promise.all([browser?.close(), app?.stop()]); }
-      finally {
-        const rows = read();
-        report(cells.map(c => rows.get(c.key)).filter(Boolean), cells.length, looks[0].name, sizes[0].name);
-      }
+      const ends = await Promise.allSettled([browser?.close(), app?.stop()]);
+      const rows = read();
+      report(cells.map(c => rows.get(c.key)).filter(Boolean), cells.length, looks[0].name, sizes[0].name);
+      for (const end of ends) if (end.status === "rejected") throw end.reason;
     })();
   }
   function interrupt() {

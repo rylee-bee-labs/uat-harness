@@ -36,18 +36,18 @@ test("look compares changed numbers, counts unchanged ones and keeps text privat
   assert.doesNotMatch(report + JSON.stringify(now), /Copper|Hidden|Absent|Indigo|Same/);
 });
 
-for (const [key, change] of [
-  ["state", s => s.state = "empty"], ["view size", s => s.sizes.phone.view.width++],
-  ["browser major version", s => s.engine = "124.0"], ["data", s => s.data_sha256 = "b"],
-  ["promise file", s => s.promise_sha256 = "c"],
+for (const [reason, change] of [
+  ["state changed", s => s.state = "empty"], ["view size changed", s => s.sizes.phone.view.width++],
+  ["browser major version changed", s => s.engine = "124.0"], ["data changed", s => s.data_sha256 = "b"],
+  ["promise file changed", s => s.promise_sha256 = "c"],
   ["page did not settle", s => s.sizes.phone.settled = false],
-]) {
-  test("look comparison is UNKNOWN for a different " + key, () => {
+]) for (const run of ["old", "new"]) {
+  test("look comparison is UNKNOWN, " + reason + " in the " + run + " run", () => {
     const old = summary(), now = summary();
-    change(old);
+    change(run === "old" ? old : now);
     compareRuns(old, now);
     const report = renderLook(now, old);
-    assert.ok(report.includes("UNKNOWN, " + key));
+    assert.ok(report.includes("UNKNOWN, " + reason + "."));
     assert.doesNotMatch(report, /→/);
   });
 }

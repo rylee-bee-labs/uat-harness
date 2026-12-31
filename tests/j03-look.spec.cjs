@@ -23,6 +23,18 @@ test("J03: clipping, disclosure bodies, names and hidden words", async ({ page }
   expect(facts.controls).toMatchObject({ count: 2, wordless: 1, unnamed: 0 });
 });
 
+test("J03: words that stay hidden once their panel opens are not behind it", async ({ page }) => {
+  await page.setContent('<details><summary>One</summary><p>Two</p><p hidden>Never</p><p style="opacity:0">Never</p><p style="opacity:0;transition:opacity .2s">Fades</p><p style="opacity:0;transition:color .2s">Never</p><p style="opacity:0;transition:color .2s,opacity 0s">Never</p>' +
+    '<div style="visibility:hidden">Never<p style="visibility:visible">Shown</p></div><p style="position:absolute;width:1px;height:1px;overflow:hidden">Never</p><p style="width:1px;height:1px;overflow:clip">Never</p><span style="width:1px;height:1px;overflow:hidden">Inline</span><div aria-hidden="true"><b>Decoration</b></div></details>' +
+    '<button aria-expanded="false" aria-controls="panel">Three</button><div id="panel" hidden style="overflow:hidden"><p>Four</p><p style="display:none">Never</p>' +
+    '<button aria-expanded="false" aria-controls="inner">Five</button><p id="inner" hidden aria-hidden="true">Six</p></div>' +
+    '<button aria-expanded="false" aria-controls="veil">Menu</button><div id="veil" style="visibility:hidden">Seven<p>Eight</p></div>' +
+    '<div hidden><details><summary>Never</summary>Never</details><button aria-expanded="false" aria-controls="shut">Never</button><p id="shut" hidden>Never</p></div>');
+  const { facts, text } = (await measure(page, { look: true })).look;
+  expect(text.behind).toEqual(["Two", "Fades", "Shown", "Inline", "Four", "Five", "Six", "Seven", "Eight"]);
+  expect(facts.words).toMatchObject({ page: 3, behind: 9 });
+});
+
 test("J03: tabs that share one panel hide it only while all of them are closed", async ({ page }) => {
   await page.setContent('<button aria-expanded="true" aria-controls="panel">Cast</button>' +
     '<button aria-expanded="false" aria-controls="panel">Look</button><p id="panel">Shared words</p>');
@@ -187,6 +199,12 @@ test("J03: a page that could not finish loading says so first", async ({}, info)
   expect(half.report).toMatch(/## Look at\n\n- phone 3 requests this copy could not answer/);
   expect(half.text.missing.sort()).toEqual(["/api/ladder", "/ladder", "/ladder.png"]);
   expect(half.text.errors).toEqual([expect.stringContaining("no paint")]);
+  // One of each, from another address this time. They come before the button with no name.
+  const single = await look('<button></button><img alt="" src="http://elsewhere.invalid/ladder.png"><script>throw new Error("no paint")</script>');
+  expect(single.text.missing).toEqual([expect.stringContaining("elsewhere.invalid")]);
+  expect(single.phone).toMatchObject({ loading: { missing: 1, errors: 1 }, controls: { unnamed: 1 }, floor: { "button-name": 1 } });
+  expect(single.report).toContain("## Look at\n\n- phone 1 request this copy could not answer (the page may be unfinished)\n" +
+    "- desktop 1 request this copy could not answer (the page may be unfinished)\n- phone 1 error while the page loaded (the page may be unfinished)\n\n");
 });
 
 test("J03: a page that moves by itself is measured where it stops, or not at all", async ({}, info) => {
@@ -202,7 +220,7 @@ test("J03: a page that moves by itself is measured where it stops, or not at all
   fs.writeFileSync(path.join(dist, "index.html"), '<p>One</p><script>setTimeout(() => location.replace("/?" + Date.now()), 200)</script>');
   const forever = await look("--path", "index.html");
   expect(forever.status, forever.stderr).toBe(2);
-  expect(forever.stderr).toContain("NOT MEASURED. The page kept moving to another address.");
+  expect(forever.stderr).toContain("NOT MEASURED. The page was still moving to another address after 8 seconds.");
 });
 
 test("J03: clipped text and overlapping pictures use their visible boxes", async ({ page }) => {
