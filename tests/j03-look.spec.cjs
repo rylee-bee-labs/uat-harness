@@ -29,10 +29,11 @@ test("J03: words that stay hidden once their panel opens are not behind it", asy
     '<button aria-expanded="false" aria-controls="panel">Three</button><div id="panel" hidden style="overflow:hidden"><p>Four</p><p style="display:none">Never</p>' +
     '<button aria-expanded="false" aria-controls="inner">Five</button><p id="inner" hidden aria-hidden="true">Six</p></div>' +
     '<button aria-expanded="false" aria-controls="veil">Menu</button><div id="veil" style="visibility:hidden">Seven<p>Eight</p></div>' +
-    '<div hidden><details><summary>Never</summary>Never</details><button aria-expanded="false" aria-controls="shut">Never</button><p id="shut" hidden>Never</p></div>');
+    '<div hidden><details><summary>Never</summary>Never</details><button aria-expanded="false" aria-controls="shut">Never</button><p id="shut" hidden>Never</p></div>' +
+    '<div style="display:contents;overflow:clip">No</div><div style="display:contents;overflow:hidden">box</div><span style="overflow:hidden">Inline</span>');
   const { facts, text } = (await measure(page, { look: true })).look;
   expect(text.behind).toEqual(["Two", "Fades", "Shown", "Inline", "Four", "Five", "Six", "Seven", "Eight"]);
-  expect(facts.words).toMatchObject({ page: 3, behind: 9 });
+  expect(facts.words).toMatchObject({ page: 6, behind: 9 });
 });
 
 test("J03: tabs that share one panel hide it only while all of them are closed", async ({ page }) => {
