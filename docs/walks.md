@@ -75,7 +75,8 @@ hidden checks before you trust a fail: a check can be too strict.
 An oracle can check what a walker did. It is a poor judge of what a walker said, because a right answer comes in many
 wordings. Such an oracle prints `read:` and the app's own record, and `--reader "COMMAND"` compares the two. A reader
 is any command. It starts afresh for each answer, gets one JSON object with `goal`, `outcome`, `record` and `answer`,
-and answers with `{ "pass": true, "why": "..." }`. The verdict is kept in `result.json` as `verified_by: "reader"`.
+and answers with `{ "pass": true, "why": "..." }`. The `record` is text, just as the oracle printed it, so a reader
+parses it when it holds JSON. The verdict is kept in `result.json` as `verified_by: "reader"`.
 If the reader fails or babbles, the walk stays unknown. Repeat the command to ask again: no walk is played twice.
 Try a reader on a few right and wrong answers before you trust it.
 
@@ -132,7 +133,8 @@ once, for example `[{"name":"Home","path":"/","what":"See today's work."}]`.
 
 ### decks/*.md
 
-Use plain key and value lines between the fences and a unique ID per goal.
+Use plain key and value lines between the fences and a unique ID per goal. An ID names a folder: it starts with a
+letter, a digit, `_` or `-`, and may hold dots after that.
 
 ```md
 ---
@@ -159,8 +161,8 @@ describes intent. Only the kit's nonce-checked loopback origin gets write access
 
 Make this file executable. Both endings run it from the app root while the fixture is alive,
 with `UAT_ORIGIN`, `UAT_STATE_DIR`, `UAT_STATE` and the one-line `UAT_ANSWER`. `UAT_PAGE` is JSON with
-the last page's `address`, `title` and device `storage`, and `visited`, every address in the order it was seen,
-or `null` if it couldn't be read. Check the fixture's state independently of the walker's notes. Print exactly one line such as `pass: stored 2`,
+the last page's `address`, `title` and device `storage`, and `visited`, the address after each step that changed it,
+or `null` if it couldn't be read. A reload, or an address only passed through, isn't in `visited`. Check the fixture's state independently of the walker's notes. Print exactly one line such as `pass: stored 2`,
 `fail: stored 1` or `unknown: no count available`. When the walker had to say something, don't match its words:
 print `read: ` and what is true, such as `read: {"count": 2}`, and let a [reader](#let-a-reader-judge-what-was-said)
 compare the two. Without an oracle, the result is unknown

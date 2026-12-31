@@ -2,6 +2,14 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { parseDeck, introduction, walks } = require("../../lib/body/deck.cjs");
+const { action, Refused } = require("../../lib/body/hands.cjs");
+
+test("an empty place or time is refused, not read as zero", () => {
+  const session = { size: { width: 390, height: 844, touch: true }, who: { hands: "touch" }, goal: {}, points: [] };
+  for (const [verb, ...args] of [["tap", "", ""], ["tap", "5", " "], ["tap", ""], ["hold", "", "5"], ["drag", "1", "1", "", "9"], ["scroll", "down", ""], ["wait", ""]])
+    assert.throws(() => action(session, verb, args), Refused, verb);
+  for (const [verb, ...args] of [["tap", "0", "0"], ["wait", "0"], ["scroll", "down"]]) assert.ok(action(session, verb, args).act);
+});
 
 test("the walker sees just this goal and persona, never the outcome, oracle or next goal", () => {
   const [goal, next] = parseDeck(`---

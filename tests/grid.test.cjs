@@ -2,8 +2,9 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
+const path = require("node:path");
 const { run } = require("./helpers/run.cjs");
-const { settle } = require("../lib/journey/look-probe.cjs");
+const { watchRequests, settle } = require("../lib/journey/look-probe.cjs");
 
 test("grid keeps each cell, joins shared faults and resumes without opening the app", async t => {
   fs.mkdirSync("runs", { recursive: true });
@@ -19,8 +20,11 @@ test("grid keeps each cell, joins shared faults and resumes without opening the 
     assert.ok(r.stdout.includes(summary.trim()));
     return summary;
   }
+  // A browser that will not close properly must not keep the app's scratch folder from being cleared.
+  fs.writeFileSync(dir + "/stuck.cjs", `const { chromium } = require("@playwright/test"), { launch } = chromium;
+    chromium.launch = async () => Object.assign(await launch.call(chromium), { close: async () => { throw Error("Will not close"); } });`);
   const child = require("node:child_process").spawn(process.execPath,
-    ["uat_grid.cjs", app, "--run", dir + "/stop", "--jobs", "1"]);
+    ["-r", path.resolve(dir, "stuck.cjs"), "uat_grid.cjs", app, "--run", dir + "/stop", "--jobs", "1"]);
   const exit = require("node:events").once(child, "exit");
   const timeout = setTimeout(() => child.kill("SIGKILL"), 15000);
   while (!fs.existsSync(dir + "/stop/grid.jsonl") && child.exitCode === null && !child.signalCode)
@@ -80,9 +84,18 @@ test("grid keeps each cell, joins shared faults and resumes without opening the 
   assert.doesNotMatch(twins, /Look /);
 
   // An app that ignores the look it is asked for: its looks are twins.
-  fs.writeFileSync(server, source.replace("localStorage.theme || ", ""));
-  await grid("/one-look", "--places", "Counter", "--sizes", "phone");
+  // It is also too wide, has small words, and drops a tall picture in late.
+  fs.writeFileSync(server, source.replace("localStorage.theme || ", "")
+    .replace("<main>", '$&<div id="late"></div><p id="wide" style="font-size:11px;width:2000px">Small and wide</p>')
+    .replace("<script>\n", "<script>setTimeout(() => { document.querySelector('#late').style.height = '500px'; }, 300);\n"));
+  const wide = await grid("/one-look", "--places", "Counter", "--sizes", "phone");
   assert.match(read(dir + "/one-look/twins.md"), /Look \(Counter, phone\) dark, light/);
+  for (const problem of ["Layout shift over 0.1", "Sideways overflow", "Text under 13 px"]) assert.ok(wide.includes("| " + problem + " |"), problem);
+  const seen = read(dir + "/one-look/grid.jsonl").trim().split("\n").map(JSON.parse).find(r => r.layout);
+  assert.deepEqual(seen.layout.under13, ["#wide"]);
+  assert.ok(seen.layout.overflowPx > 1000 && seen.layout.overflowPx < 2000, "" + seen.layout.overflowPx);
+  assert.ok(seen.layout.screens >= 1 && seen.layout.screens < 2, "" + seen.layout.screens);
+  assert.ok(seen.cls > .1 && seen.fcpMs > 0 && seen.lcpMs >= seen.fcpMs && seen.bytes > 1000, JSON.stringify(seen));
 
   // A page that stands still while it waits for a slow answer is seen after the answer, not before.
   fs.writeFileSync(server, source.replace('  res.setHeader("Content-Type", "text/html");',
@@ -92,10 +105,11 @@ test("grid keeps each cell, joins shared faults and resumes without opening the 
   const slow = JSON.parse(read(dir + "/slow/grid.jsonl"));
   assert.ok(slow.settledMs > 1500);
 
-  // The same page with its words there from the start, and a stream that never ends: the same picture, soon.
+  // The same page with its words there from the start, and streams, a ping and a sound that never end: the same picture, soon.
   fs.writeFileSync(server, source.replace('  res.setHeader("Content-Type", "text/html");',
-    '  if (req.url === "/stream") return res.writeHead(200, { "Content-Type": "text/event-stream" }).write(":\\n");\n$&')
-    .replace("<h1>Counter</h1><p>", "<h1>Here at last</h1><p>").replace("<script>\n", "<script>fetch('/stream');\n"));
+    '  if (req.url === "/never") return;\n  if (req.url === "/stream") return res.writeHead(200, { "Content-Type": "text/event-stream" }).write(":\\n");\n$&')
+    .replace("<h1>Counter</h1><p>", "<h1>Here at last</h1><p>")
+    .replace("<script>\n", "<script>fetch('/stream'); onload = () => { new EventSource('/never'); navigator.sendBeacon('/never'); new Audio('/never').load(); };\n"));
   await grid("/stream", "--places", "Counter", "--sizes", "phone", "--looks", "light");
   const stream = JSON.parse(read(dir + "/stream/grid.jsonl"));
   assert.equal(stream.hash, slow.hash);
@@ -114,6 +128,23 @@ test("a page that stood still does not vouch for the page that replaced it", asy
     },
   };
   assert.equal(await settle(page, () => 1), null);
+});
+
+test("an answer that comes while the page is looked at gets a second look", async () => {
+  let looks = 0;
+  const read = { resourceType: () => "fetch" };
+  const page = Object.assign(new (require("node:events"))(), {
+    evaluate: async () => {
+      if (!looks++) setTimeout(() => page.emit("requestfinished", read), 100);
+      await new Promise(resolve => setTimeout(resolve, 150));
+      return true;
+    },
+  });
+  const pending = watchRequests(page);
+  page.emit("request", read);
+  assert.equal(await settle(page, pending), true);
+  assert.equal(looks, 2);
+  assert.equal(pending(), false);
 });
 
 test("late and unfinished answers leave diagnostic pictures, never grid measurements or twins", async t => {
@@ -168,6 +199,16 @@ test("Look waits on first load and after a press, and refuses an unfinished page
     assert.equal(s.words.page, 4);
     assert.equal(s.promise.status, "NOT MEASURED");
     assert.equal(s.promise.step, 2);
+    assert.match(s.reasons.promise, /settle/);
+  }
+  // Going back can fail to settle twice over: on what Escape starts (phone), or on the page before (desktop).
+  fs.writeFileSync(dist + "/index.html", "<p>Here</p><a href='/next.html'>Next</a><script>" +
+    "if (innerWidth > 1000 && performance.getEntriesByType('navigation')[0].type === 'back_forward') " + show("wait") + "</script>");
+  fs.writeFileSync(dist + "/next.html", "<p>There</p><script>onkeydown = e => { if (innerWidth < 1000 && e.key === 'Escape') setInterval(() => document.querySelector('p').textContent = Date.now(), 20); }</script>");
+  fs.writeFileSync(dir + "/walk.json", JSON.stringify([{ open: "Next" }, { back: true }]));
+  await look([dist, "--out", dir + "/back", "--promise", dir + "/walk.json"], chromium);
+  for (const s of Object.values(JSON.parse(fs.readFileSync(dir + "/back/summary.json", "utf8")).sizes)) {
+    assert.deepEqual([s.promise.status, s.promise.step, s.promise.kind], ["NOT MEASURED", 2, "back"]);
     assert.match(s.reasons.promise, /settle/);
   }
   fs.writeFileSync(dist + "/index.html", "<p>Opening</p><script>" + show("wait") + "</script>");

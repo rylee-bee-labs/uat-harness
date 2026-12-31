@@ -6,6 +6,7 @@ const path = require("node:path");
 const readline = require("node:readline");
 const { spawn, execFile } = require("node:child_process");
 const { parseArgs } = require("node:util");
+const { setTimeout: sleep } = require("node:timers/promises");
 const { walks, character } = require("./lib/body/deck.cjs");
 
 const usage = 'Use node uat_swarm.cjs APP --run DIR --player "COMMAND" --name NAME [--reader "COMMAND"] [--walks REGEX] [--tries 3] [--jobs 2] [--minutes 30] [--patience 600] [--look NAME] [--size NAME]';
@@ -84,7 +85,13 @@ async function attempt(app, goal, dir, options) {
   } finally {
     active.delete(child);
     dismiss(child);
-    if (!has(dir, "result.json")) await body(dir, "giveup", why[0].toUpperCase() + why.slice(1) + ".");
+    // A step may still be running when a run is stopped. The longest is a minute's wait, and the walk ends after it.
+    for (let n = 0; n < 180 && !has(dir, "result.json"); n++) {
+      const { failed, text } = await body(dir, "giveup", why[0].toUpperCase() + why.slice(1) + ".");
+      if (!failed || over.test(text)) break;
+      if (n === 179) console.error(`${goal.id} ${path.basename(dir)}: the walk could not be ended. ${text}`);
+      await sleep(500);
+    }
   }
 }
 
@@ -96,7 +103,7 @@ function consult(command, message, seconds) {
     const leave = code => {
       clearTimeout(late);
       active.delete(child);
-      resolve(code === 0 ? said : "");
+      resolve(code === 0 && said.length <= 1e6 ? said : "");
     };
     child.stdout.setEncoding("utf8").on("data", text => { if ((said += text).length > 1e6) dismiss(child); });
     child.on("error", leave);
@@ -121,7 +128,10 @@ async function readAnswer(dir, options) {
   return result.verdict;
 }
 
-const middle = numbers => numbers.sort((a, b) => a - b)[numbers.length >> 1];
+function middle(numbers) {
+  numbers.sort((a, b) => a - b);
+  return (numbers[(numbers.length - 1) >> 1] + numbers[numbers.length >> 1]) / 2;
+}
 const cell = value => String(value ?? "").replaceAll("|", "\\|").replace(/\s+/g, " ").trim();
 
 const saidKeys = ["looked_for", "words", "wrong", "hard", "wish"];
