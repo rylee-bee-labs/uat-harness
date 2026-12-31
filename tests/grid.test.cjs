@@ -135,13 +135,15 @@ test("a page that stood still does not vouch for the page that replaced it", asy
   assert.equal(await settle(page, () => 1), null);
 });
 
-test("an answer that comes while the page is looked at gets a second look", async () => {
+test("an answer that comes while the page is looked at gets a second look", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: 10000 });
   let looks = 0;
   const read = { resourceType: () => "fetch" };
   const page = Object.assign(new (require("node:events"))(), {
     evaluate: async () => {
-      if (!looks++) setTimeout(() => page.emit("requestfinished", read), 300);
-      await new Promise(resolve => setTimeout(resolve, 500));
+      t.mock.timers.tick(300);
+      if (!looks++) page.emit("requestfinished", read);
+      t.mock.timers.tick(200);
       return true;
     },
   });

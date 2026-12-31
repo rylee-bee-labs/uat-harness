@@ -171,6 +171,25 @@ child.execFile = (file, args, ...rest) => {
   assert.doesNotMatch((await run("ps", ["-eo", "args"])).stdout, /^sleep 325$/m);
 });
 
+test("a silent giveup timeout leaves no space after the full stop", async t => {
+  fs.mkdirSync("runs", { recursive: true });
+  const dir = path.resolve(fs.mkdtempSync("runs/swarm-"));
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  // Simulate an open walk whose first giveup takes the entire remaining budget.
+  fs.writeFileSync(dir + "/silent.cjs", `
+let now = 10000;
+Date.now = () => now;
+require("node:child_process").execFile = (file, args, options, done) => {
+  if (args.includes("open")) return done(null, "start.png", "");
+  if (!args.includes("giveup") || options.timeout !== 90000) throw Error("Unexpected request");
+  now += options.timeout;
+  done(new Error("Timeout"), "", "");
+};`);
+  const swarm = await run(process.execPath, ["-r", dir + "/silent.cjs", "uat_swarm.cjs", "fixtures/tiny-app", "--run", dir + "/all", "--walks", "^G1$", "--tries", "1", "--name", "small", "--player", "true"], { timeout: 5000 });
+  assert.equal(swarm.status, 1);
+  assert.equal(swarm.stderr, "G1 small-1: the walk could not be ended.\n");
+});
+
 test("the report gathers what players said per walk, in plain words and by count", async t => {
   fs.mkdirSync("runs", { recursive: true });
   const dir = path.resolve(fs.mkdtempSync("runs/swarm-"));

@@ -90,7 +90,7 @@ async function attempt(app, goal, dir, options) {
     for (let said = ""; !has(dir, "result.json");) {
       const left = end - Date.now();
       if (left <= 0) {
-        console.error(`${goal.id} ${path.basename(dir)}: the walk could not be ended. ${said}`);
+        console.error(`${goal.id} ${path.basename(dir)}: the walk could not be ended. ${said}`.trimEnd());
         break;
       }
       const { failed, text } = await body(dir, ["giveup", why[0].toUpperCase() + why.slice(1) + "."], left);
