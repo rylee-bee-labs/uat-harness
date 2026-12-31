@@ -141,11 +141,11 @@ test("J03: a control that covers its card is as big as the card", async ({ page 
   expect(text.under24).toEqual(["Tiny"]);
 });
 
-test("J03: a press step uses a plain button on the local copy and counts the write it tried", async ({}, info) => {
+test("J03: a press step uses a plain button on the local copy and counts the write it tried, not the picture it could not load", async ({}, info) => {
   const dist = info.outputPath("build"), steps = info.outputPath("walk.json"), out = info.outputPath("result");
   fs.mkdirSync(dist, { recursive: true });
   fs.writeFileSync(path.join(dist, "index.html"), '<meta name="viewport" content="width=device-width"><button>Tidy up</button><p>Books</p>' +
-    '<script>document.querySelector("button").onclick=()=>{fetch("/api/tidy",{method:"POST"}).catch(()=>{});document.querySelector("p").textContent="Shelves"}</script>');
+    '<script>document.querySelector("button").onclick=()=>{fetch("/api/tidy",{method:"POST"}).catch(()=>{});new Image().src="http://elsewhere.invalid/star.png";document.querySelector("p").textContent="Shelves"}</script>');
   fs.writeFileSync(steps, JSON.stringify([{ see: "Books" }, { press: "Tidy up" }, { see: "Shelves" }]));
   const res = await run(process.execPath, ["uat_journey.cjs", "look", dist, "--out", out, "--promise", steps]);
   expect(res.status, res.stderr).toBe(0);
@@ -153,6 +153,16 @@ test("J03: a press step uses a plain button on the local copy and counts the wri
     expect(s.promise).toEqual({ status: "KEPT", opened: 1, scrolled: 0, stopped: 1 });
     expect(s.moved).toBe(false);
   }
+});
+
+test("J03: what a killed run left behind does not block the next one", async ({}, info) => {
+  const dist = info.outputPath("build"), out = info.outputPath("result"), stage = path.join(out, ".staging");
+  fs.mkdirSync(dist, { recursive: true });
+  fs.writeFileSync(path.join(dist, "index.html"), '<meta name="viewport" content="width=device-width"><p>Books</p>');
+  fs.mkdirSync(path.join(stage, "private"), { recursive: true });
+  const res = await run(process.execPath, ["uat_journey.cjs", "look", dist, "--out", out]);
+  expect(res.status, res.stderr).toBe(0);
+  expect(fs.existsSync(stage)).toBe(false);
 });
 
 test("J03: a page that could not finish loading says so first", async ({}, info) => {
