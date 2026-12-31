@@ -221,7 +221,8 @@ and skips the accessibility scan.
 
 ## What it writes
 
-All under the `--out` directory (default `./uat-out/<slug>-<timestamp>`):
+All under the `--out` directory (default `./uat-out/<slug>-<timestamp>`). Give two runs at the same time a folder each:
+they would share the hidden `.staging` folder, and the one that finishes first clears it away.
 
 | File | Contents |
 | --- | --- |

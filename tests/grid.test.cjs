@@ -22,7 +22,7 @@ test("grid keeps each cell, joins shared faults and resumes without opening the 
   }
   // A browser that will not close properly must not keep the app's scratch folder from being cleared.
   fs.writeFileSync(dir + "/stuck.cjs", `const { chromium } = require("@playwright/test"), { launch } = chromium;
-    chromium.launch = async () => Object.assign(await launch.call(chromium), { close: async () => { throw Error("Will not close"); } });`);
+    chromium.launch = async () => Object.assign(await launch.call(chromium), { close: async function() { await Object.getPrototypeOf(this).close.call(this); throw Error("Will not close"); } });`);
   const child = require("node:child_process").spawn(process.execPath,
     ["-r", path.resolve(dir, "stuck.cjs"), "uat_grid.cjs", app, "--run", dir + "/stop", "--jobs", "1"]);
   const exit = require("node:events").once(child, "exit");
@@ -35,6 +35,11 @@ test("grid keeps each cell, joins shared faults and resumes without opening the 
   assert.equal(code, 1);
   assert.match(read(dir + "/stop/summary.md"), /(9|10|11) not seen/);
   assert.ok(fs.readdirSync(dir + "/stop/private").every(f => f.endsWith(".png")));
+  // Nor may it pass for a clean end. The report is still written.
+  const stuck = await run(process.execPath, ["-r", path.resolve(dir, "stuck.cjs"), "uat_grid.cjs", app, "--run", dir + "/stuck", "--places", "Counter", "--sizes", "phone", "--looks", "light"]);
+  assert.deepEqual([stuck.status, stuck.stderr.trim()], [1, "Will not close"]);
+  assert.ok(fs.readdirSync(dir + "/stuck/private").every(f => f.endsWith(".png")));
+  assert.ok(stuck.stdout.includes(read(dir + "/stuck/summary.md").trim()));
   const summary = await grid("/first");
   const file = dir + "/first/grid.jsonl", log = read(file);
   const rows = log.trim().split("\n").map(JSON.parse);
@@ -135,8 +140,8 @@ test("an answer that comes while the page is looked at gets a second look", asyn
   const read = { resourceType: () => "fetch" };
   const page = Object.assign(new (require("node:events"))(), {
     evaluate: async () => {
-      if (!looks++) setTimeout(() => page.emit("requestfinished", read), 100);
-      await new Promise(resolve => setTimeout(resolve, 150));
+      if (!looks++) setTimeout(() => page.emit("requestfinished", read), 300);
+      await new Promise(resolve => setTimeout(resolve, 500));
       return true;
     },
   });

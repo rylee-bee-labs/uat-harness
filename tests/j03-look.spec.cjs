@@ -24,12 +24,12 @@ test("J03: clipping, disclosure bodies, names and hidden words", async ({ page }
 });
 
 test("J03: words that stay hidden once their panel opens are not behind it", async ({ page }) => {
-  await page.setContent('<details><summary>One</summary><p>Two</p><p hidden>Never</p><div aria-hidden="true"><b>Decoration</b></div></details>' +
+  await page.setContent('<details><summary>One</summary><p>Two</p><p hidden>Never</p><p style="opacity:0">Never</p><p style="opacity:0;transition:opacity .2s">Fades</p><div aria-hidden="true"><b>Decoration</b></div></details>' +
     '<button aria-expanded="false" aria-controls="panel">Three</button><div id="panel" hidden style="overflow:hidden"><p>Four</p><p style="display:none">Never</p>' +
     '<button aria-expanded="false" aria-controls="inner">Five</button><p id="inner" hidden aria-hidden="true">Six</p></div>');
   const { facts, text } = (await measure(page, { look: true })).look;
-  expect(text.behind).toEqual(["Two", "Four", "Five", "Six"]);
-  expect(facts.words).toMatchObject({ page: 2, behind: 4 });
+  expect(text.behind).toEqual(["Two", "Fades", "Four", "Five", "Six"]);
+  expect(facts.words).toMatchObject({ page: 2, behind: 5 });
 });
 
 test("J03: tabs that share one panel hide it only while all of them are closed", async ({ page }) => {

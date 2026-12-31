@@ -134,13 +134,36 @@ test("a run stopped from the keyboard ends the walk it was in, even in the middl
   const child = spawn(process.execPath, ["uat_swarm.cjs", "fixtures/tiny-app", "--run", dir, "--walks", "^G1$", "--tries", "1", "--minutes", "1", "--name", "small",
     "--player", `read -r _; echo '{"verb": "wait", "args": ["4"]}'; touch ${dir}/asked; sleep 324`], { detached: true, stdio: "ignore" });
   const exit = once(child, "exit");
-  while (!fs.existsSync(dir + "/asked") && child.exitCode === null) await sleep(50);
+  const late = setTimeout(() => process.kill(-child.pid, "SIGKILL"), 60000);
+  while (!fs.existsSync(dir + "/asked") && child.exitCode === null && !child.signalCode) await sleep(50);
+  clearTimeout(late);
   await sleep(1000);
   process.kill(-child.pid, "SIGINT");
   assert.deepEqual(await exit, [1, null]);
   assert.equal(JSON.parse(fs.readFileSync(dir + "/G1/small-1/result.json", "utf8")).end, "giveup");
   assert.equal(fs.existsSync(dir + "/G1/small-1/body.sock"), false);
   assert.doesNotMatch((await run("ps", ["-eo", "args"])).stdout, /^sleep 324$/m);
+});
+
+test("a walk that will not end is asked for a minute and a half, then named", async t => {
+  fs.mkdirSync("runs", { recursive: true });
+  const dir = path.resolve(fs.mkdtempSync("runs/swarm-"));
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  // The walk is busy the first time and says nothing at all the second. The clock runs sixty times as fast.
+  fs.writeFileSync(dir + "/fast.cjs", `
+const child = require("node:child_process"), { execFile } = child, { now } = Date, begin = now();
+let asked = 0;
+Date.now = () => begin + (now() - begin) * 60;
+child.execFile = (file, args, ...rest) => {
+  if (!args.includes("giveup")) return execFile(file, args, ...rest);
+  const done = rest.pop(), { timeout = 0, ...options } = rest[0] || {};
+  return asked++ ? execFile("sleep", ["325"], { ...options, timeout: timeout / 60 }, done) : execFile("sh", ["-c", "echo Busy >&2; exit 1"], done);
+};`);
+  const swarm = await run(process.execPath, ["-r", dir + "/fast.cjs", "uat_swarm.cjs", "fixtures/tiny-app", "--run", dir + "/all", "--walks", "^G1$", "--tries", "1", "--minutes", "1", "--name", "small", "--player", "true"], { timeout: 30000 });
+  await run(process.execPath, ["uat_body.cjs", "--run", dir + "/all/G1/small-1", "giveup", "The test is over."]);
+  assert.equal(swarm.status, 1);
+  assert.match(swarm.stderr, /^G1 small-1: the walk could not be ended\. Busy$/m);
+  assert.doesNotMatch((await run("ps", ["-eo", "args"])).stdout, /^sleep 325$/m);
 });
 
 test("the report gathers what players said per walk, in plain words and by count", async t => {

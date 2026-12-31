@@ -311,11 +311,10 @@ async function main() {
   function finish() {
     return closing ??= (async () => {
       clearInterval(progress);
-      try { await Promise.all([browser?.close().catch(() => {}), app?.stop()]); }
-      finally {
-        const rows = read();
-        report(cells.map(c => rows.get(c.key)).filter(Boolean), cells.length, looks[0].name, sizes[0].name);
-      }
+      const ends = await Promise.allSettled([browser?.close(), app?.stop()]);
+      const rows = read();
+      report(cells.map(c => rows.get(c.key)).filter(Boolean), cells.length, looks[0].name, sizes[0].name);
+      for (const end of ends) if (end.status === "rejected") throw end.reason;
     })();
   }
   function interrupt() {

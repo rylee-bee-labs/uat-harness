@@ -27,8 +27,8 @@ function start(command) {
   return child;
 }
 
-function body(dir, ...args) {
-  return new Promise(resolve => execFile(process.execPath, [path.join(__dirname, "uat_body.cjs"), "--run", dir, ...args],
+function body(dir, args, timeout = 0) {
+  return new Promise(resolve => execFile(process.execPath, [path.join(__dirname, "uat_body.cjs"), "--run", dir, ...args], { timeout, killSignal: "SIGKILL" },
     (error, out, err) => resolve({ failed: !!error, text: (error ? err : out).trim() })));
 }
 
@@ -49,7 +49,7 @@ async function attempt(app, goal, dir, options) {
   fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const extra = ["look", "size"].flatMap(key => options[key] ? ["--" + key, options[key]] : []);
-  const opened = await body(dir, "open", app, "--walk", goal.id, "--minutes", options.minutes, "--tries-name", path.basename(dir), ...extra);
+  const opened = await body(dir, ["open", app, "--walk", goal.id, "--minutes", options.minutes, "--tries-name", path.basename(dir), ...extra]);
   if (opened.failed) return opened.text;
   const child = start(options.player);
   const lines = readline.createInterface({ input: child.stdout })[Symbol.asyncIterator]();
@@ -73,7 +73,7 @@ async function attempt(app, goal, dir, options) {
       const { verb, args = [], marks } = move;
       turn = typeof verb !== "string" || !Array.isArray(args) || outside.includes(verb)
         ? { refused: 'Unknown verb. Answer with {"verb": "tap", "args": [195, 85]}.' }
-        : view(await body(dir, ...(marks ? ["--marks"] : []), "--", verb, ...args.map(value => String(value).replace(/\s*[\r\n]+\s*/g, " "))));
+        : view(await body(dir, [...(marks ? ["--marks"] : []), "--", verb, ...args.map(value => String(value).replace(/\s*[\r\n]+\s*/g, " "))]));
       if (has(dir, "result.json") && turn.refused) break; // time ran out while the player was thinking
       if (over.test(turn.refused)) return why = "the walk broke off after " + verb;
       refusals = turn.refused ? refusals + 1 : 0;
@@ -86,11 +86,17 @@ async function attempt(app, goal, dir, options) {
     active.delete(child);
     dismiss(child);
     // A step may still be running when a run is stopped. The longest is a minute's wait, and the walk ends after it.
-    for (let n = 0; n < 180 && !has(dir, "result.json"); n++) {
-      const { failed, text } = await body(dir, "giveup", why[0].toUpperCase() + why.slice(1) + ".");
+    const end = Date.now() + 90000;
+    for (let said = ""; !has(dir, "result.json");) {
+      const left = end - Date.now();
+      if (left <= 0) {
+        console.error(`${goal.id} ${path.basename(dir)}: the walk could not be ended. ${said}`);
+        break;
+      }
+      const { failed, text } = await body(dir, ["giveup", why[0].toUpperCase() + why.slice(1) + "."], left);
       if (!failed || over.test(text)) break;
-      if (n === 179) console.error(`${goal.id} ${path.basename(dir)}: the walk could not be ended. ${text}`);
-      await sleep(500);
+      said = text || said;
+      await sleep(Math.min(500, Math.max(0, end - Date.now())));
     }
   }
 }
